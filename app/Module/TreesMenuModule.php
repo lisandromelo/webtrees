@@ -76,11 +76,7 @@ class TreesMenuModule extends AbstractModule implements ModuleMenuInterface
 
         $submenus = [];
         foreach ($trees as $menu_tree) {
-            if ($menu_tree->id() === $tree->id()) {
-                $active = 'active ';
-            } else {
-                $active = '';
-            }
+            $active = $menu_tree->id() === $tree->id() ? 'active ' : '';
             $submenus[] = new Menu(e($menu_tree->title()), route(TreePage::class, ['tree' => $menu_tree->name()]), $active . 'menu-tree-' . $menu_tree->id());
         }
 

@@ -416,11 +416,17 @@ trait ModuleThemeTrait
 
         $module_service = Registry::container()->get(ModuleService::class);
 
-        return $module_service
+        $menus = $module_service
             ->findByComponent(ModuleMenuInterface::class, $tree, Auth::user())
             ->map(static fn (ModuleMenuInterface $menu): Menu|null => $menu->getMenu($tree))
             ->filter()
             ->all();
+
+        if (Auth::check()) {
+            array_unshift($menus, $this->menuMyPage($tree));
+        }
+
+        return $menus;
     }
 
     /**

@@ -29,3 +29,40 @@
 .wt-chart-hourglass .wt-chart-box-lifespan {
     display: none;
 }
+
+.wt-chart-hourglass .wt-hourglass-link-left-first {
+    height: 50%;
+    position: relative;
+    top: 50%;
+    border-top: var(--chart-line);
+    border-left: var(--chart-line);
+    border-radius: var(--chart-line-radius) 0 0 0;
+}
+
+.wt-chart-hourglass .wt-hourglass-link-left-middle {
+    height: 100%;
+    border-left: var(--chart-line);
+}
+
+.wt-chart-hourglass .wt-hourglass-link-left-last {
+    height: 50%;
+    border-bottom: var(--chart-line);
+    border-left: var(--chart-line);
+    border-radius: 0 0 0 var(--chart-line-radius);
+}
+
+.wt-chart-hourglass .wt-hourglass-link-right-first {
+    height: 50%;
+    position: relative;
+    top: 50%;
+    border-top: var(--chart-line);
+    border-right: var(--chart-line);
+    border-radius: 0 var(--chart-line-radius) 0 0;
+}
+
+.wt-chart-hourglass .wt-hourglass-link-right-last {
+    height: 50%;
+    border-bottom: var(--chart-line);
+    border-right: var(--chart-line);
+    border-radius: 0 0 var(--chart-line-radius) 0;
+}

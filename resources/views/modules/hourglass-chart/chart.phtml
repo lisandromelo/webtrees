@@ -17,7 +17,9 @@ $children = $individual->spouseFamilies()->map(static fn (Family $family): Colle
 ?>
 
 <div class="d-flex wt-chart-hourglass" data-wt-hourglass-chart>
-    <?= view('modules/hourglass-chart/children', ['children' => $children, 'generations' => $generations - 1, 'spouses' => $spouses]) ?>
+    <?php if ($individual->childFamilies()->first() !== null) : ?>
+        <?= view('modules/hourglass-chart/parents', ['generations' => $generations - 1, 'family' => $individual->childFamilies()->first()]) ?>
+    <?php endif ?>
     <div class="align-self-center">
         <?= view('chart-box', ['individual' => $individual]) ?>
         <?php if ($spouses) : ?>
@@ -26,7 +28,5 @@ $children = $individual->spouseFamilies()->map(static fn (Family $family): Colle
             <?php endforeach ?>
         <?php endif ?>
     </div>
-    <?php if ($individual->childFamilies()->first() !== null) : ?>
-        <?= view('modules/hourglass-chart/parents', ['generations' => $generations - 1, 'family' => $individual->childFamilies()->first()]) ?>
-    <?php endif ?>
+    <?= view('modules/hourglass-chart/children', ['children' => $children, 'generations' => $generations - 1, 'spouses' => $spouses]) ?>
 </div>

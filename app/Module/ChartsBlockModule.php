@@ -26,16 +26,21 @@ use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Module\InteractiveTree\TreeView;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\ModuleService;
+use Fisharebest\Webtrees\Session;
 use Fisharebest\Webtrees\Tree;
 use Fisharebest\Webtrees\Validator;
 use Illuminate\Support\Str;
 use Psr\Http\Message\ServerRequestInterface;
 
 use function extract;
+use function is_int;
+use function is_string;
+use function session_status;
 use function uasort;
 use function view;
 
 use const EXTR_OVERWRITE;
+use const PHP_SESSION_ACTIVE;
 
 class ChartsBlockModule extends AbstractModule implements ModuleBlockInterface
 {
@@ -72,7 +77,7 @@ class ChartsBlockModule extends AbstractModule implements ModuleBlockInterface
         $default_xref     = $gedcomid !== '' ? $gedcomid : $PEDIGREE_ROOT_ID;
 
         $type = $this->getBlockSetting($block_id, 'type', 'pedigree');
-        $xref = $this->getBlockSetting($block_id, 'pid', $default_xref);
+        $xref = $this->visitorDefaultXref($tree) ?? $this->getBlockSetting($block_id, 'pid', $default_xref);
 
         extract($config, EXTR_OVERWRITE);
 
@@ -179,6 +184,25 @@ class ChartsBlockModule extends AbstractModule implements ModuleBlockInterface
     public function isTreeBlock(): bool
     {
         return true;
+    }
+
+    /**
+     * The person chosen for the current visitor link, when this tree is the one that link opens.
+     */
+    private function visitorDefaultXref(Tree $tree): string|null
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return null;
+        }
+
+        $visitor_tree_id = Session::get('family_visitor_tree_id');
+        $visitor_xref    = Session::get('family_visitor_default_xref');
+
+        if (!is_int($visitor_tree_id) || $visitor_tree_id !== $tree->id() || !is_string($visitor_xref) || $visitor_xref === '') {
+            return null;
+        }
+
+        return $visitor_xref;
     }
 
     /**

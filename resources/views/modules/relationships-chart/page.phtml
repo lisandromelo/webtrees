@@ -94,8 +94,10 @@ use Fisharebest\Webtrees\Tree;
     <?= csrf_field() ?>
 </form>
 
-<?php if ($individual1 !== null && $individual2 !== null) : ?>
-    <div class="wt-page-content wt-chart wt-chart-relationships" data-wt-ajax-url="<?= e($ajax_url) ?>">
+<div class="wt-page-content wt-chart wt-chart-relationships"<?= $ajax_url !== '' ? ' data-wt-ajax-url="' . e($ajax_url) . '"' : '' ?>>
+    <?php if ($ajax_url !== '') : ?>
         <?= view('icons/spinner') ?>
-    </div>
-<?php endif ?>
+    <?php else : ?>
+        <p class="text-muted mb-0"><?= I18N::translate('Choose two individuals to show their relationship.') ?></p>
+    <?php endif ?>
+</div>

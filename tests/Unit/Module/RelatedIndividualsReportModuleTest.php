@@ -57,6 +57,7 @@ use Fisharebest\Webtrees\Report\Section;
 use Fisharebest\Webtrees\Report\Style;
 use Fisharebest\Webtrees\Report\TcLibPdfAdaptor;
 use Fisharebest\Webtrees\Report\VariableTable;
+use Fisharebest\Webtrees\Services\GedcomImportService;
 use Fisharebest\Webtrees\Services\UserService;
 use Fisharebest\Webtrees\Site;
 use Fisharebest\Webtrees\Tests\TestCase;
@@ -201,5 +202,40 @@ class RelatedIndividualsReportModuleTest extends TestCase
         $pdf = $renderer->output();
         self::assertStringStartsWith('%PDF', $pdf);
         self::assertStringEndsWith("%%EOF\n", $pdf);
+    }
+
+    public function testReportHandlesCircularRelationships(): void
+    {
+        $tree           = $this->importTree('demo.ged');
+        $import_service = new GedcomImportService();
+
+        $records = [
+            "0 @CYCLE1@ INDI\n1 NAME First /Cycle/\n1 FAMC @CYCLEF1@\n1 FAMS @CYCLEF2@",
+            "0 @CYCLE2@ INDI\n1 NAME Second /Cycle/\n1 FAMC @CYCLEF2@\n1 FAMS @CYCLEF1@",
+            "0 @CYCLEF1@ FAM\n1 HUSB @CYCLE2@\n1 CHIL @CYCLE1@",
+            "0 @CYCLEF2@ FAM\n1 HUSB @CYCLE1@\n1 CHIL @CYCLE2@",
+        ];
+
+        foreach ($records as $record) {
+            $import_service->importRecord($record, $tree, false);
+        }
+
+        $renderer = new HtmlRenderer();
+        (new ParserGenerate(
+            'resources/xml/reports/relative_ext_report.xml',
+            $renderer,
+            [
+                'pageSize'  => 'A4',
+                'pid'       => 'CYCLE1',
+                'relatives' => 'all',
+                'sortby'    => 'NAME',
+            ],
+            $tree,
+            Webtrees::NAME . ' ' . Webtrees::VERSION,
+            Registry::timestampFactory()->now(),
+        ))->process();
+
+        self::assertStringContainsString('First Cycle', $renderer->output());
+        self::assertStringContainsString('Second Cycle', $renderer->output());
     }
 }

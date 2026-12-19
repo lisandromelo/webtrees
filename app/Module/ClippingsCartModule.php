@@ -128,51 +128,7 @@ class ClippingsCartModule extends AbstractModule implements ModuleMenuInterface
 
     public function getMenu(Tree $tree): Menu|null
     {
-        $request = Registry::container()->get(ServerRequestInterface::class);
-        $route   = Validator::attributes($request)->route();
-        $cart    = Session::get('cart');
-        $cart    = is_array($cart) ? $cart : [];
-        $count   = count($cart[$tree->name()] ?? []);
-        $badge   = view('components/badge', ['count' => $count]);
-
-        $submenus = [
-            new Menu($this->title() . ' ' . $badge, route(ModuleAction::class, [
-                'module' => $this->name(),
-                'action' => 'Show',
-                'tree'   => $tree->name(),
-            ]), 'menu-clippings-cart', ['rel' => 'nofollow']),
-        ];
-
-        $action = array_search($route->controller, self::ROUTES_WITH_RECORDS, true);
-        if ($action !== false) {
-            $xref = $request->getAttribute('xref', '');
-            assert(is_string($xref));
-
-            $add_route = route(ModuleAction::class, [
-                'module' => $this->name(),
-                'action' => 'Add' . $action,
-                'xref'   => $xref,
-                'tree'   => $tree->name(),
-            ]);
-
-            $submenus[] = new Menu(I18N::translate('Add to the clippings cart'), $add_route, 'menu-clippings-add', ['rel' => 'nofollow']);
-        }
-
-        if (!$this->isCartEmpty($tree)) {
-            $submenus[] = new Menu(I18N::translate('Empty the clippings cart'), route(ModuleAction::class, [
-                'module' => $this->name(),
-                'action' => 'Empty',
-                'tree'   => $tree->name(),
-            ]), 'menu-clippings-empty', ['rel' => 'nofollow']);
-
-            $submenus[] = new Menu(I18N::translate('Download'), route(ModuleAction::class, [
-                'module' => $this->name(),
-                'action' => 'DownloadForm',
-                'tree'   => $tree->name(),
-            ]), 'menu-clippings-download', ['rel' => 'nofollow']);
-        }
-
-        return new Menu($this->title(), '#', 'menu-clippings', ['rel' => 'nofollow'], $submenus);
+        return null;
     }
 
     public function title(): string

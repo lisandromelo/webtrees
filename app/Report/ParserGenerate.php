@@ -1722,8 +1722,16 @@ final class ParserGenerate extends AbstractParser
     /**
      * @param array<Individual> $list
      */
-    private function addDescendancy(array &$list, string $pid, bool $parents = false, int $generations = -1): void
+    private function addDescendancy(array &$list, string $pid, bool $parents = false, int $generations = -1, ?array &$expanded = null): void
     {
+        $expanded ??= [];
+
+        if (isset($expanded[$pid])) {
+            return;
+        }
+
+        $expanded[$pid] = true;
+
         $person = Registry::individualFactory()->make($pid, $this->tree);
         if ($person === null) {
             return;
@@ -1761,15 +1769,17 @@ final class ParserGenerate extends AbstractParser
             foreach ($children as $child) {
                 $list[$child->xref()] = $child;
 
-                if (isset($list[$pid]->generation)) {
-                    $list[$child->xref()]->generation = $list[$pid]->generation + 1;
-                } else {
-                    $list[$child->xref()]->generation = 2;
+                if (!isset($expanded[$child->xref()])) {
+                    if (isset($list[$pid]->generation)) {
+                        $list[$child->xref()]->generation = $list[$pid]->generation + 1;
+                    } else {
+                        $list[$child->xref()]->generation = 2;
+                    }
                 }
             }
             if ($generations === -1 || $list[$pid]->generation + 1 < $generations) {
                 foreach ($children as $child) {
-                    $this->addDescendancy($list, $child->xref(), $parents, $generations);
+                    $this->addDescendancy($list, $child->xref(), $parents, $generations, $expanded);
                 }
             }
         }
@@ -1781,9 +1791,18 @@ final class ParserGenerate extends AbstractParser
     private function addAncestors(array &$list, string $pid, bool $children = false, int $generations = -1): void
     {
         $genlist                = [$pid];
+        $queued                 = [$pid => true];
+        $expanded               = [];
         $list[$pid]->generation = 1;
         while (count($genlist) > 0) {
             $id = array_shift($genlist);
+            unset($queued[$id]);
+
+            if (isset($expanded[$id])) {
+                continue;
+            }
+
+            $expanded[$id] = true;
             if (str_starts_with($id, 'empty')) {
                 continue; // id can be something like “empty7”
             }
@@ -1793,18 +1812,24 @@ final class ParserGenerate extends AbstractParser
                 $wife    = $family->wife();
                 if ($husband !== null) {
                     $list[$husband->xref()]             = $husband;
-                    $list[$husband->xref()]->generation = $list[$id]->generation + 1;
+                    if (!isset($expanded[$husband->xref()])) {
+                        $list[$husband->xref()]->generation = $list[$id]->generation + 1;
+                    }
                 }
                 if ($wife !== null) {
                     $list[$wife->xref()]             = $wife;
-                    $list[$wife->xref()]->generation = $list[$id]->generation + 1;
+                    if (!isset($expanded[$wife->xref()])) {
+                        $list[$wife->xref()]->generation = $list[$id]->generation + 1;
+                    }
                 }
                 if ($generations === -1 || $list[$id]->generation + 1 < $generations) {
-                    if ($husband !== null) {
+                    if ($husband !== null && !isset($expanded[$husband->xref()]) && !isset($queued[$husband->xref()])) {
                         $genlist[] = $husband->xref();
+                        $queued[$husband->xref()] = true;
                     }
-                    if ($wife !== null) {
+                    if ($wife !== null && !isset($expanded[$wife->xref()]) && !isset($queued[$wife->xref()])) {
                         $genlist[] = $wife->xref();
+                        $queued[$wife->xref()] = true;
                     }
                 }
                 if ($children) {

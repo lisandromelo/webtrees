@@ -168,8 +168,12 @@
 .list_value, .list_value_wrap, .list_value_wrap a {
     background: var(--color-4);
 }
-.menu-tree .nav-link::before {
+.wt-genealogy-menu .menu-mypage .nav-link::before {
     content: url(colors/menu/tree.png);
+}
+
+.menu-tree .nav-link::before {
+    content: url(colors/menu/family-tree.png);
 }
 
 .menu-tree .dropdown-item:not(:first-child)::before {

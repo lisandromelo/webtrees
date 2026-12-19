@@ -163,6 +163,7 @@ class Auth
         // A real sign-in replaces a temporary visitor link.
         Session::forget('family_visitor_link_id');
         Session::forget('family_visitor_tree_id');
+        Session::forget('family_visitor_default_xref');
         Session::regenerate();
         Session::put('wt_user', $user->id());
     }
@@ -189,6 +190,7 @@ class Auth
         if ($visitor_link === null || ($visitor_link->expires_at !== null && strtotime((string) $visitor_link->expires_at) < time())) {
             Session::forget('family_visitor_link_id');
             Session::forget('family_visitor_tree_id');
+            Session::forget('family_visitor_default_xref');
 
             return false;
         }

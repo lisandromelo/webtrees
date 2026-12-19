@@ -9,6 +9,7 @@ use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Http\Exceptions\HttpForbiddenException;
 use Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException;
 use Fisharebest\Webtrees\I18N;
+use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Tree;
 use Fisharebest\Webtrees\Session;
@@ -82,6 +83,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
                 'id'          => (int) $row->id,
                 'tree_title'  => $row_tree?->title() ?? 'Árvore removida',
                 'label'       => $row->label !== '' ? (string) $row->label : '—',
+                'person'      => $this->personLabel($row_tree, $this->storedXref($row)),
                 'created_at'  => $this->formatWhen((string) $row->created_at),
                 'expires_at'  => $row->expires_at === null ? 'Sem expiração' : $this->formatWhen((string) $row->expires_at),
                 'status'      => $status,
@@ -108,6 +110,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
         $days = Validator::parsedBody($request)->integer('days', 0);
         $tree = $this->findTree($tree_id);
         if ($tree === null) { throw new HttpNotFoundException(); }
+        $default_xref = $this->defaultXref($request, $tree);
         $token = bin2hex(random_bytes(32));
         $expires_at = $days > 0 ? date('Y-m-d H:i:s', time() + min($days, 3650) * 86400) : null;
         DB::table(self::TABLE)->insert([
@@ -116,6 +119,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
             'created_at' => date('Y-m-d H:i:s'),
             'expires_at' => $expires_at,
             'label' => $label,
+            'default_xref' => $default_xref !== '' ? $default_xref : null,
         ]);
         // Token is shown once so the administrator can copy it. Only the hash is stored.
         $url = route(ModuleAction::class, ['module' => $this->name(), 'action' => 'Visitor', 'token' => $token]);
@@ -131,6 +135,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
             'label'       => $label,
             'expires_at'  => $expires_at === null ? 'Sem expiração' : $this->formatWhen($expires_at),
             'tree_title'  => $tree->title(),
+            'person'      => $this->personLabel($tree, $default_xref),
         ]);
     }
 
@@ -177,10 +182,59 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
         if ($tree === null) {
             Session::forget('family_visitor_link_id');
             Session::forget('family_visitor_tree_id');
+            Session::forget('family_visitor_default_xref');
             throw new HttpNotFoundException();
         }
 
+        $default_xref = $this->storedXref($link);
+        $individual = $default_xref === '' ? null : Registry::individualFactory()->make($default_xref, $tree);
+
+        if ($individual instanceof Individual && $individual->canShow()) {
+            Session::put('family_visitor_default_xref', $individual->xref());
+        }
+
         return redirect(route(TreePage::class, ['tree' => $tree->name()]));
+    }
+
+    private function storedXref(object $row): string
+    {
+        if (!property_exists($row, 'default_xref') || !is_string($row->default_xref)) {
+            return '';
+        }
+
+        return $row->default_xref;
+    }
+
+    private function defaultXref(ServerRequestInterface $request, Tree $tree): string
+    {
+        $xref = Validator::parsedBody($request)->string('default_xref', '');
+
+        if ($xref === '') {
+            return '';
+        }
+
+        $xref = Validator::parsedBody($request)->isXref()->string('default_xref');
+        $individual = Registry::individualFactory()->make($xref, $tree);
+
+        if (!$individual instanceof Individual) {
+            throw new HttpNotFoundException();
+        }
+
+        return $individual->xref();
+    }
+
+    /**
+     * HTML for the person this link opens on. Empty means the tree default.
+     */
+    private function personLabel(Tree|null $tree, string $xref): string
+    {
+        if ($xref === '' || !$tree instanceof Tree) {
+            return 'Padrão da árvore';
+        }
+
+        $individual = Registry::individualFactory()->make($xref, $tree);
+
+        return $individual instanceof Individual ? $individual->fullName() : e($xref);
     }
 
     private function findTree(int $tree_id): Tree|null

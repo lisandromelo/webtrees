@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Fisharebest\Webtrees\Http\Controllers\ControlPanel;
+use Fisharebest\Webtrees\Http\Controllers\TomSelectIndividual;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\View;
 use Illuminate\Support\Collection;
 
 /**
@@ -15,6 +17,11 @@ use Illuminate\Support\Collection;
  * @var string                         $create_url
  * @var string                         $revoke_url
  */
+
+$search_urls = [];
+foreach ($trees as $option) {
+    $search_urls[$option->id()] = route(TomSelectIndividual::class, ['tree' => $option->name()]);
+}
 
 $active = 0;
 foreach ($links as $link) {
@@ -52,7 +59,7 @@ foreach ($links as $link) {
                         <label class="form-label" for="fvl-tree">Árvore genealógica</label>
                         <select class="form-select" id="fvl-tree" name="tree_id" required>
                             <?php foreach ($trees as $option) : ?>
-                                <option value="<?= (int) $option->id() ?>" <?= $tree instanceof Tree && $tree->id() === $option->id() ? 'selected' : '' ?>>
+                                <option value="<?= (int) $option->id() ?>" data-search-url="<?= e($search_urls[$option->id()]) ?>" <?= $tree instanceof Tree && $tree->id() === $option->id() ? 'selected' : '' ?>>
                                     <?= e($option->title()) ?>
                                 </option>
                             <?php endforeach ?>
@@ -63,6 +70,23 @@ foreach ($links as $link) {
                 <div class="col-12 col-lg-6">
                     <label class="form-label" for="fvl-label">Identificação</label>
                     <input class="form-control" id="fvl-label" name="label" maxlength="120" placeholder="Ex.: Família — encontro 2026">
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label" for="default_xref">Pessoa inicial</label>
+                    <?php if ($tree instanceof Tree) : ?>
+                        <?= view('components/select-individual', [
+                            'id'         => 'default_xref',
+                            'name'       => 'default_xref',
+                            'individual' => null,
+                            'tree'       => $tree,
+                        ]) ?>
+                    <?php else : ?>
+                        <select class="form-select" id="default_xref" name="default_xref" disabled>
+                            <option value=""></option>
+                        </select>
+                    <?php endif ?>
+                    <div class="form-text">Quem abrir o link entra na página da árvore, com os gráficos nesta pessoa. A pessoa padrão da árvore continua a mesma. Deixe em branco para usar a padrão da árvore.</div>
                 </div>
 
                 <div class="col-12 col-md-6 col-lg-3">
@@ -81,6 +105,28 @@ foreach ($links as $link) {
                     <p class="form-text mb-0">A identificação é opcional. Deixe a validade em branco para um link sem data de expiração.</p>
                 </div>
             </form>
+            <?php if ($trees->count() > 1) : ?>
+                <?php View::push('javascript') ?>
+                <script>
+                    document.getElementById('fvl-tree')?.addEventListener('change', () => {
+                        const treeSelect = document.getElementById('fvl-tree');
+                        const personSelect = document.getElementById('default_xref');
+                        const url = treeSelect?.selectedOptions[0]?.dataset.searchUrl ?? '';
+
+                        if (!personSelect || url === '') {
+                            return;
+                        }
+
+                        personSelect.dataset.wtUrl = url;
+
+                        if (personSelect.tomselect) {
+                            personSelect.tomselect.clear(true);
+                            personSelect.tomselect.clearOptions();
+                        }
+                    });
+                </script>
+                <?php View::endpush() ?>
+            <?php endif ?>
         <?php endif ?>
     </div>
 </div>
@@ -105,6 +151,7 @@ foreach ($links as $link) {
                     <tr>
                         <th scope="col">Árvore</th>
                         <th scope="col">Identificação</th>
+                        <th scope="col">Pessoa inicial</th>
                         <th scope="col">Criado em</th>
                         <th scope="col">Validade</th>
                         <th scope="col">Status</th>
@@ -116,6 +163,7 @@ foreach ($links as $link) {
                         <tr>
                             <td><?= e((string) $link['tree_title']) ?></td>
                             <td><?= e((string) $link['label']) ?></td>
+                            <td><?= $link['person'] ?></td>
                             <td class="text-nowrap"><?= e((string) $link['created_at']) ?></td>
                             <td class="text-nowrap"><?= e((string) $link['expires_at']) ?></td>
                             <td>

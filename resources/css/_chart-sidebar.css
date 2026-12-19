@@ -1,0 +1,96 @@
+/*
+ * Chart pages keep their options beside the drawing, so the chart can use
+ * the height that a top form used to take. On a narrow screen the options
+ * stay above the chart.
+ *
+ * Imported beside _base.css. These selectors are more specific than the
+ * theme rules that follow.
+ */
+
+@media (min-width: 992px) {
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) {
+        display: grid;
+        grid-template-columns: 18rem minmax(0, 1fr);
+        grid-auto-flow: dense;
+        column-gap: 1rem;
+        align-items: start;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .flash-messages:not(:has(.alert)) {
+        display: none;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .flash-messages,
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-title,
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .row {
+        grid-column: 1 / -1;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-options {
+        grid-column: 1;
+        position: sticky;
+        top: 0.75rem;
+        max-height: calc(100vh - 1.5rem);
+        overflow: auto;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-chart {
+        grid-column: 2;
+        margin-top: 0;
+        min-width: 0;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-options .row {
+        flex-direction: column;
+        margin-right: 0;
+        margin-left: 0;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-options .wt-page-options-label,
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-options .wt-page-options-value {
+        width: 100%;
+        max-width: 100%;
+        flex: 0 0 auto;
+    }
+
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart) > .wt-page-options .wt-page-options-label:empty {
+        display: none;
+    }
+
+    .wt-statistics-chart {
+        display: grid;
+        grid-template-columns: 16rem minmax(0, 1fr);
+        column-gap: 1rem;
+        align-items: start;
+    }
+
+    .wt-statistics-chart > .nav-tabs {
+        flex-direction: column;
+        border-bottom: 0;
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .wt-statistics-chart > .nav-tabs .nav-item {
+        margin-bottom: 0;
+    }
+
+    .wt-statistics-chart > .nav-tabs .nav-link {
+        border-radius: 0;
+        text-align: start;
+        margin-bottom: 0;
+    }
+
+    .wt-statistics-chart > .tab-content {
+        grid-column: 2;
+        grid-row: 1;
+        min-width: 0;
+    }
+}
+
+@media print {
+    .wt-main-container:has(> .wt-page-options):has(> .wt-chart),
+    .wt-statistics-chart {
+        display: block;
+    }
+}

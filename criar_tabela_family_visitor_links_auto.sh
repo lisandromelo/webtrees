@@ -81,6 +81,7 @@ SQL="CREATE TABLE IF NOT EXISTS \`${TABLE}\` (
     expires_at DATETIME NULL,
     revoked_at DATETIME NULL,
     label VARCHAR(120) NOT NULL DEFAULT '',
+    default_xref VARCHAR(20) NULL,
     INDEX visitor_tree_idx (tree_id)
 ) ENGINE=InnoDB;"
 

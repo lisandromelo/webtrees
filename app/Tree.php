@@ -28,11 +28,15 @@ use League\Flysystem\FilesystemOperator;
 
 use function array_key_exists;
 use function date;
+use function is_int;
 use function is_string;
+use function session_status;
 use function str_starts_with;
 use function strtoupper;
 use function substr_replace;
 use function trigger_error;
+
+use const PHP_SESSION_ACTIVE;
 
 /**
  * Provide an interface to the wt_gedcom table.
@@ -523,6 +527,16 @@ class Tree
 
         if ($individual === null && $this->getUserPreference($user, UserInterface::PREF_TREE_ACCOUNT_XREF) !== '') {
             $individual = Registry::individualFactory()->make($this->getUserPreference($user, UserInterface::PREF_TREE_ACCOUNT_XREF), $this);
+        }
+
+        // A visitor link can focus one person without changing the tree's default individual.
+        if ($individual === null && session_status() === PHP_SESSION_ACTIVE) {
+            $visitor_tree_id = Session::get('family_visitor_tree_id');
+            $visitor_xref    = Session::get('family_visitor_default_xref');
+
+            if (is_int($visitor_tree_id) && $visitor_tree_id === $this->id() && is_string($visitor_xref) && $visitor_xref !== '') {
+                $individual = Registry::individualFactory()->make($visitor_xref, $this);
+            }
         }
 
         if ($individual === null && $this->getPreference('PEDIGREE_ROOT_ID') !== '') {

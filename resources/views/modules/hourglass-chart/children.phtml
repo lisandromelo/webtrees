@@ -14,21 +14,28 @@ use Illuminate\Support\Collection;
  */
 
 ?>
+<?php if ($children->count() > 0) : ?>
+    <div class="wt-chart-horizontal-spacer">
+        <div class="wt-chart-horizontal-line"></div>
+    </div>
+<?php endif ?>
 <div class="align-self-center">
     <?php foreach ($children as $n => $child) : ?>
         <?php $grandchildren = $child->spouseFamilies()->map(static fn (Family $family): Collection => $family->children())->flatten() ?>
-        <div class="d-flex justify-content-end">
-            <?php if ($grandchildren->isNotEmpty()) : ?>
-                <?php if ($generations > 1) : ?>
-                    <?= view('modules/hourglass-chart/children', ['children' => $grandchildren, 'generations' => $generations - 1, 'spouses' => $spouses]) ?>
+        <div class="d-flex">
+            <div class="wt-chart-horizontal-spacer">
+                <?php if ($children->count() === 1) : ?>
+                    <div class="wt-chart-horizontal-line"></div>
+                <?php elseif ($n === 0) : ?>
+                    <div class="wt-hourglass-link-left-first"></div>
+                <?php elseif ($n + 1 === $children->count()) : ?>
+                    <div class="wt-hourglass-link-left-last"></div>
                 <?php else : ?>
-                    <div class="d-flex align-self-center">
-                        <div class="hourglass-arrow" data-wt-chart-xref="<?= route(ModuleAction::class, ['module' => 'hourglass_chart', 'action' => 'Descendants', 'xref' => $child->xref(), 'tree' => $child->tree()->name(), 'spouses' => $spouses]) ?>">
-                            <?= view('icons/arrow-left') ?>
-                        </div>
+                    <div class="wt-hourglass-link-left-middle">
+                        <div class="wt-chart-horizontal-line"></div>
                     </div>
                 <?php endif ?>
-            <?php endif ?>
+            </div>
             <div class="align-self-center">
                 <?php if ($spouses) : ?>
                     <div>&nbsp;</div>
@@ -41,25 +48,17 @@ use Illuminate\Support\Collection;
                     <div>&nbsp;</div>
                 <?php endif ?>
             </div>
-            <div class="wt-chart-horizontal-spacer">
-                <?php if ($children->count() === 1) : ?>
-                    <div class="wt-chart-horizontal-line"></div>
-                <?php elseif ($n === 0) : ?>
-                    <div class="wt-chart-horizontal-first-child"></div>
-                <?php elseif ($n + 1 === $children->count()) : ?>
-                    <div class="wt-chart-horizontal-last-child"></div>
+            <?php if ($grandchildren->isNotEmpty()) : ?>
+                <?php if ($generations > 1) : ?>
+                    <?= view('modules/hourglass-chart/children', ['children' => $grandchildren, 'generations' => $generations - 1, 'spouses' => $spouses]) ?>
                 <?php else : ?>
-                    <div class="wt-chart-horizontal-middle-child">
-                        <div class="wt-chart-horizontal-line"></div>
+                    <div class="d-flex align-self-center">
+                        <div class="hourglass-arrow" data-wt-chart-xref="<?= route(ModuleAction::class, ['module' => 'hourglass_chart', 'action' => 'Descendants', 'xref' => $child->xref(), 'tree' => $child->tree()->name(), 'spouses' => $spouses]) ?>">
+                            <?= view('icons/arrow-right') ?>
+                        </div>
                     </div>
                 <?php endif ?>
-            </div>
+            <?php endif ?>
         </div>
     <?php endforeach ?>
 </div>
-
-<?php if ($children->count() > 0) : ?>
-    <div class="wt-chart-horizontal-spacer">
-        <div class="wt-chart-horizontal-line"></div>
-    </div>
-<?php endif ?>
