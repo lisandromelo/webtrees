@@ -148,7 +148,18 @@ final class ReportSetup
                                 $placeholder_expander = new PlaceholderExpander(new VariableTable([]));
                                 $options[$key]        = $placeholder_expander->applyI18nFunctions($value);
                             }
-                            $control = view('components/select', ['name' => 'vars[' . $input->name . ']', 'id' => 'input-' . $n, 'selected' => $input->default, 'options' => $options]);
+                            $selected = $input->default;
+                            if ($selected === '' && $options !== []) {
+                                $selected = (string) array_key_first($options);
+                            }
+                            $control = view('components/select', [
+                                'name'     => 'vars[' . $input->name . ']',
+                                'id'       => 'input-' . $n,
+                                'selected' => $selected,
+                                'options'  => $options,
+                                'class'    => 'tom-select',
+                                'required' => true,
+                            ]);
                             break;
                     }
             }
