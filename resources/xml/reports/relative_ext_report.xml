@@ -137,20 +137,23 @@
               <SetVar name="spid" value="@WIFE"/>
             </if>
             <TextBox height="$detail_row_height" left="$detail_indent" width="$spouse_column">
-              <Gedcom id="$spid">
-                <if condition="@SEX=='M'">
-                  <Text style="minibold"><var var="I18N::translate('Husband')"/>: </Text>
-                </if>
-                <if condition="@SEX=='F'">
-                  <Text style="minibold"><var var="I18N::translate('Wife')"/>: </Text>
-                </if>
-                <if condition="@SEX!='M' and @SEX!='F'">
-                  <Text style="minibold"><var var="I18N::translate('Spouse')"/>: </Text>
-                </if>
-                <Text style="mini">
-                  <GetPersonName/>
-                </Text>
-              </Gedcom>
+              <!-- A family may have no second parent. -->
+              <if condition="$spid != ''">
+                <Gedcom id="$spid">
+                  <if condition="@SEX=='M'">
+                    <Text style="minibold"><var var="I18N::translate('Husband')"/>: </Text>
+                  </if>
+                  <if condition="@SEX=='F'">
+                    <Text style="minibold"><var var="I18N::translate('Wife')"/>: </Text>
+                  </if>
+                  <if condition="@SEX!='M' and @SEX!='F'">
+                    <Text style="minibold"><var var="I18N::translate('Spouse')"/>: </Text>
+                  </if>
+                  <Text style="mini">
+                    <GetPersonName/>
+                  </Text>
+                </Gedcom>
+              </if>
               <Text style="mini"> <GedcomValue tag="MARR:DATE"/></Text>
             </TextBox>
             <TextBox height="$detail_row_height" width="$children_label_column">
