@@ -113,8 +113,8 @@ function treeLayout(root,mode,showSpouses=true){
 function descendantFamilyLayout(root){
  const byId=new Map(people.map(p=>[p.id,p])),childrenOf=new Map();
  for(const p of people)for(const id of p.parents){if(!childrenOf.has(id))childrenOf.set(id,[]);childrenOf.get(id).push(p.id)}
- const nodes=[],edges=[],couples=[],familyLinks=[];
- const familyGap=56;let maxDepth=0,primaryCount=0,truncated=false;
+ const nodes=[],edges=[],couples=[],familyLinks=[],unionPaths=[];
+ const familyGap=32;let maxDepth=0,primaryCount=0,truncated=false;
  function unitsFor(p){
   const direct=new Set(childrenOf.get(p.id)||[]),units=[];
   if(Array.isArray(p.familyUnits)){
@@ -145,62 +145,95 @@ function descendantFamilyLayout(root){
  function walk(id,depth,path=[]){
   if(path.includes(id)||!byId.has(id))return null;
   if(depth>35||nodes.length>=TREE_LIMIT){truncated=true;return null}
-  const p=byId.get(id),n={p,depth,groups:[],width:0};
-  for(const unit of unitsFor(p)){
-   // Never render a partially clipped family as if it had fewer parents.
-   if(nodes.length+1+unit.partners.length>TREE_LIMIT){truncated=true;break}
-   const repeat=n.groups.length>0;
-   const main={p,depth,x:0,y:0,partner:false,repeat};
-   const cards=[main,...unit.partners.map(pid=>({p:byId.get(pid),depth,x:0,y:0,partner:true,of:p.id,rootPartner:depth===0&&!repeat,coParent:!spouses(p).includes(pid)}))];
-   const group={cards,main,kidIds:unit.kids,kids:[],width:0};
-   n.groups.push(group);nodes.push(...cards);
+  const p=byId.get(id),main={p,depth,x:0,y:0,partner:false};
+  const n={p,depth,main,groups:[],width:0};
+  nodes.push(main);primaryCount++;maxDepth=Math.max(maxDepth,depth);
+  // The reference is a single card, regardless of its number of families.
+  // Reserve its own block for children whose other parent is not visible.
+  const units=unitsFor(p),soloKids=[...new Set(units.filter(u=>!u.partners.length).flatMap(u=>u.kids))];
+  const partnered=units.filter(u=>u.partners.length);
+  if(soloKids.length||!partnered.length)n.groups.push({cards:[main],partners:[],kidIds:soloKids,kids:[],width:0});
+  for(const unit of partnered){
+   // Do not show an incomplete family as if it had fewer parents.
+   if(nodes.length+unit.partners.length>TREE_LIMIT){truncated=true;break}
+   const partners=unit.partners.map(pid=>({p:byId.get(pid),depth,x:0,y:0,partner:true,of:p.id,rootPartner:depth===0,coParent:!spouses(p).includes(pid)}));
+   n.groups.push({cards:[main,...partners],partners,kidIds:unit.kids,kids:[],width:0});
+   nodes.push(...partners);
   }
-  if(!n.groups.length)return null;
-  primaryCount++;maxDepth=Math.max(maxDepth,depth);n.main=n.groups[0].main;
-  // Reserve all immediate family groups before expanding any descendants.
+  if(!n.groups.length)n.groups.push({cards:[main],partners:[],kidIds:[],kids:[],width:0});
   for(const group of n.groups)group.kids=group.kidIds.map(kid=>walk(kid,depth+1,[...path,id])).filter(Boolean);
   return n;
  }
  const top=walk(root,0);
- if(!top)return {nodes,edges,couples,familyLinks,width:TREE_X_STEP,height:TREE_Y_STEP,truncated,primaryCount:0};
+ if(!top)return {nodes,edges,couples,familyLinks,unionPaths,width:TREE_X_STEP,height:TREE_Y_STEP,truncated,primaryCount:0};
  function measure(n){
+  // A single family keeps the familiar compact couple layout. With several
+  // families, use a separate primary block followed by each partner's block.
+  n.compact=n.groups.length===1;
+  n.hasSolo=n.groups.some(g=>!g.partners.length);
   for(const group of n.groups){
-   group.groupWidth=group.cards.length*TREE_X_STEP;
+   group.visibleCards=n.compact?group.cards:group.partners.length?group.partners:[n.main];
+   group.groupWidth=group.visibleCards.length*TREE_X_STEP;
    group.childrenWidth=group.kids.reduce((sum,k)=>sum+measure(k),0);
    group.width=Math.max(group.groupWidth,group.childrenWidth);
   }
-  n.width=n.groups.reduce((sum,g)=>sum+g.width,0)+familyGap*(n.groups.length-1);
+  const extra=!n.compact&&!n.hasSolo?TREE_X_STEP+familyGap:0;
+  n.width=extra+n.groups.reduce((sum,g)=>sum+g.width,0)+familyGap*(n.groups.length-1);
   return n.width;
  }
  function place(n,left){
   let groupLeft=left;
+  const y=n.depth*TREE_Y_STEP+16;
+  if(!n.compact&&!n.hasSolo){
+   n.main.x=left+TREE_X_STEP/2;n.main.y=y;
+   groupLeft+=TREE_X_STEP+familyGap;
+  }
+  const taps=[];
   for(const group of n.groups){
    const rowStart=groupLeft+(group.width-group.groupWidth)/2;
-   group.cards.forEach((card,i)=>{card.x=rowStart+TREE_X_STEP/2+i*TREE_X_STEP;card.y=n.depth*TREE_Y_STEP+16});
-   if(group.cards.length>1)couples.push(group.cards);
+   group.visibleCards.forEach((card,i)=>{card.x=rowStart+TREE_X_STEP/2+i*TREE_X_STEP;card.y=y});
+   let anchors;
+   if(group.partners.length){
+    couples.push(group.cards);
+    if(n.compact&&group.partners.length===1){
+     const sp=group.partners[0],midY=y+TREE_CARD_H/2;
+     anchors=[{x:(n.main.x+sp.x)/2,y:midY,junction:true}];
+     unionPaths.push('M'+(n.main.x+TREE_CARD_W/2)+' '+midY+'H'+(sp.x-TREE_CARD_W/2));
+    }else{
+     // Each tap is in the empty gutter immediately before its own partner.
+     // Descent starts at this actual union junction, not a shared child bus.
+     anchors=group.partners.map(sp=>({x:sp.x-TREE_X_STEP/2,y:y+TREE_CARD_H/2,junction:true}));
+     for(let i=0;i<anchors.length;i++)taps.push({anchor:anchors[i],sp:group.partners[i]});
+    }
+   }else anchors=[{x:n.main.x,y:y+TREE_CARD_H,junction:false}];
    let childLeft=groupLeft+(group.width-group.childrenWidth)/2;
    for(const child of group.kids){
     place(child,childLeft);childLeft+=child.width;
     for(const parent of group.cards)if(child.p.parents.includes(parent.p.id))edges.push([parent,child.main]);
    }
-   if(group.kids.length)familyLinks.push({parents:group.cards,children:group.kids.map(k=>k.main),left:groupLeft,right:groupLeft+group.width});
+   if(group.kids.length)familyLinks.push({parents:group.cards,children:group.kids.map(k=>k.main),anchors,left:groupLeft,right:groupLeft+group.width});
    groupLeft+=group.width+familyGap;
+  }
+  if(taps.length){
+   // A rail above the cards connects only the unions. Incoming descent from
+   // the previous generation reaches the center of the primary's top edge,
+   // whereas this rail begins near its right edge.
+   const startX=n.main.x+TREE_CARD_W/2-18,railY=y-10;
+   unionPaths.push('M'+startX+' '+y+'V'+railY+'H'+Math.max(...taps.map(t=>t.anchor.x))+
+    taps.map(({anchor,sp})=>'M'+anchor.x+' '+railY+'V'+anchor.y+'H'+(sp.x-TREE_CARD_W/2)).join(''));
   }
  }
  measure(top);place(top,0);
- return {nodes,edges,couples,familyLinks,width:top.width,height:(maxDepth+1)*TREE_Y_STEP-16,truncated,primaryCount};
+ return {nodes,edges,couples,familyLinks,unionPaths,width:top.width,height:(maxDepth+1)*TREE_Y_STEP-16,truncated,primaryCount};
 }
 function familyConnectionPaths(family){
- const parents=family.parents,children=family.children,first=parents[0],last=parents.at(-1);
- const middleY=(first.y+TREE_CARD_H+children[0].y)/2;
- const parentXs=parents.map(p=>p.x),childXs=children.map(c=>c.x);
- const pair=parents.length===2;
- const anchor=pair?(first.x+last.x)/2:first.x;
- const xs=parents.length>2?[...parentXs,...childXs]:[anchor,...childXs];
- let d=parents.length>2?parents.map(p=>'M'+p.x+' '+(p.y+TREE_CARD_H)+'V'+middleY).join(''):'M'+anchor+' '+(pair?first.y+TREE_CARD_H/2:first.y+TREE_CARD_H)+'V'+middleY;
+ const children=family.children,anchors=family.anchors;
+ const middleY=(family.parents[0].y+TREE_CARD_H+children[0].y)/2;
+ const xs=[...anchors.map(a=>a.x),...children.map(c=>c.x)];
+ let d=anchors.map(a=>'M'+a.x+' '+a.y+'V'+middleY).join('');
  d+='M'+Math.min(...xs)+' '+middleY+'H'+Math.max(...xs);
  d+=children.map(c=>'M'+c.x+' '+middleY+'V'+c.y).join('');
- return '<path class="tree-family-line" d="'+d+'"/>'+(pair?'<circle class="tree-family-junction" cx="'+anchor+'" cy="'+(first.y+TREE_CARD_H/2)+'" r="3"/>':'');
+ return '<path class="tree-family-line" d="'+d+'"/>'+anchors.filter(a=>a.junction).map(a=>'<circle class="tree-family-junction" cx="'+a.x+'" cy="'+a.y+'" r="3"/>').join('');
 }
 function treeView(){
  const root=get(state.treeId)||people[0],lay=treeLayout(root.id,state.treeMode,state.treeSpouses),z=state.zoom;
@@ -208,7 +241,7 @@ function treeView(){
   const top=a.y<b.y?a:b,bottom=a.y<b.y?b:a,my=(top.y+TREE_CARD_H+bottom.y)/2;
   return '<path d="M'+top.x+' '+(top.y+TREE_CARD_H)+'V'+my+'H'+bottom.x+'V'+bottom.y+'" fill="none" stroke="#a9b9a3" stroke-width="1.8"/>';
  }).join('');
- const spouseLines=lay.couples.map(group=>{
+ const spouseLines=lay.unionPaths?lay.unionPaths.map(d=>'<path class="spouse-line" d="'+d+'"/>').join(''):lay.couples.map(group=>{
   const main=group[0],last=group.at(-1);
   if(group.length===2)return '<path class="spouse-line" d="M'+(main.x+TREE_CARD_W/2)+' '+(main.y+TREE_CARD_H/2)+'H'+(last.x-TREE_CARD_W/2)+'"/>';
   // One bracket joins all partners to the reference, instead of implying
@@ -220,8 +253,8 @@ function treeView(){
  '<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select><div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div><label class="tree-spouses-toggle"><input type="checkbox" id="tree-spouses" '+(state.treeSpouses?'checked':'')+'> Mostrar cônjuges</label></div>'+
  '<div class="tree-wrap"><div class="tree-toolbar"><small>Referência: <strong>'+esc(root.name)+'</strong> · '+lay.nodes.length+' cartões'+(lay.truncated?' · limite de visualização':'')+'</small><div class="zoom"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small>'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom">'+icon('plus')+'</button><button class="icon-button" data-action="reset-zoom" aria-label="Recentralizar árvore">'+icon('refresh')+'</button></div></div>'+
  '<div class="tree-viewport" id="tree-viewport"><div style="width:'+Math.round(lay.width*z)+'px;height:'+Math.round(lay.height*z)+'px;position:relative;margin:auto"><div class="tree-stage" style="width:'+lay.width+'px;height:'+lay.height+'px;transform:scale('+z+')"><svg class="tree-lines" width="'+lay.width+'" height="'+lay.height+'" aria-hidden="true">'+spouseLines+directLines+'</svg>'+
- lay.nodes.map(n=>'<button class="tree-node '+(n.partner?'tree-partner':n.repeat?'tree-repeat':n.p.id===root.id&&n.depth===0?'focus':'')+'" style="left:'+(n.x-TREE_CARD_W/2)+'px;top:'+n.y+'px" data-action="profile" data-id="'+esc(n.p.id)+'" title="'+esc(n.p.name+(n.partner?' · '+(n.coParent?'Outro genitor de filhos de ':'Cônjuge de ')+(get(n.of)?.name||''):n.repeat?' · Mesma pessoa em outro núcleo familiar':''))+'" '+(!n.partner&&!n.repeat&&n.p.id===root.id&&n.depth===0?'id="tree-focus"':n.rootPartner?'data-root-partner="true"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+'</strong><small>'+(n.partner?(n.coParent?'Outro genitor':'Cônjuge'):n.repeat?'Mesmo perfil':years(n.p))+'</small></button>').join('')+'</div></div></div>'+
- '<div class="tree-legend">'+icon('info')+'<span>Deslize para explorar. Use + e − para ajustar o zoom.'+(state.treeSpouses?(state.treeMode==='desc'?' Cada família tem seu próprio ramo; a mesma pessoa pode aparecer em mais de uma união.':' Os cartões com borda tracejada representam cônjuges.'):'')+'</span></div></div>';
+ lay.nodes.map(n=>'<button class="tree-node '+(n.partner?'tree-partner':n.p.id===root.id&&n.depth===0?'focus':'')+'" style="left:'+(n.x-TREE_CARD_W/2)+'px;top:'+n.y+'px" data-action="profile" data-id="'+esc(n.p.id)+'" title="'+esc(n.p.name+(n.partner?' · '+(n.coParent?'Outro genitor de filhos de ':'Cônjuge de ')+(get(n.of)?.name||''):''))+'" '+(!n.partner&&n.p.id===root.id&&n.depth===0?'id="tree-focus"':n.rootPartner?'data-root-partner="true"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+'</strong><small>'+(n.partner?(n.coParent?'Outro genitor':'Cônjuge'):years(n.p))+'</small></button>').join('')+'</div></div></div>'+
+ '<div class="tree-legend">'+icon('info')+'<span>Deslize para explorar. Use + e − para ajustar o zoom.'+(state.treeSpouses?(state.treeMode==='desc'?' Linhas tracejadas ligam as uniões; cada linha contínua desce para os filhos daquela união.':' Os cartões com borda tracejada representam cônjuges.'):'')+'</span></div></div>';
 }
 function centerTree(){
  const vp=document.querySelector('#tree-viewport'),node=document.querySelector('#tree-focus');if(!vp||!node)return;
