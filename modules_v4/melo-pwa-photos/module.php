@@ -1,0 +1,227 @@
+<?php
+/**
+ * Família Melo — photos for the existing manager-only PWA validation.
+ * Uses the existing private configuration and Scope, never exposes file paths,
+ * and leaves the original melo-pwa module and tree records untouched.
+ */
+declare(strict_types=1);
+
+namespace FamiliaMelo\PwaPhotos;
+
+use FamiliaMelo\Pwa\Scope;
+use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\Enums\AccessLevel;
+use Fisharebest\Webtrees\Enums\ImageOperation;
+use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Media;
+use Fisharebest\Webtrees\MediaFile;
+use Fisharebest\Webtrees\Module\AbstractModule;
+use Fisharebest\Webtrees\Module\ModuleCustomInterface;
+use Fisharebest\Webtrees\Module\ModuleCustomTrait;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\GedcomExportService;
+use Fisharebest\Webtrees\Session;
+use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\Validator;
+use Fisharebest\Webtrees\Webtrees;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\ResponseFactoryInterface;
+
+return new class extends AbstractModule implements ModuleCustomInterface {
+    use ModuleCustomTrait;
+
+    private const SESSION_KEY = 'melo-pwa-photos-v1';
+    private const MAX_FILES = 5000;
+    private const MAX_PER_PERSON = 100;
+    private const SIZES = [
+        'avatar' => [120, 120, 'crop'],
+        'thumb'  => [400, 300, 'contain'],
+        'large'  => [1400, 1400, 'contain'],
+    ];
+
+    public function title(): string { return 'Família Melo — fotografias da PWA (teste)'; }
+    public function description(): string { return 'Fotografias autorizadas do recorte genealógico, somente para gestores.'; }
+    public function customModuleAuthorName(): string { return 'Família Melo'; }
+    public function customModuleVersion(): string { return '1.0.0'; }
+    public function customModuleLatestVersionUrl(): string { return ''; }
+    public function customModuleSupportUrl(): string { return ''; }
+    public function isEnabledByDefault(): bool { return true; }
+
+    private function response(int $status, string $content, string $type = 'text/plain; charset=UTF-8'): ResponseInterface {
+        $response = Registry::container()->get(ResponseFactoryInterface::class)->createResponse($status)
+            ->withHeader('Content-Type', $type)
+            ->withHeader('Cache-Control', 'private, no-store, max-age=0')
+            ->withHeader('Pragma', 'no-cache')
+            ->withHeader('Vary', 'Cookie')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('Referrer-Policy', 'no-referrer')
+            ->withHeader('Content-Security-Policy', "default-src 'none'")
+            ->withHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        $response->getBody()->write($content);
+        return $response;
+    }
+
+    private function config(Tree $tree): ?array {
+        $path = Webtrees::DATA_DIR . 'melo-pwa-config.php';
+        if (!is_readable($path)) return null;
+        $config = require $path;
+        return is_array($config) && ($config['tree'] ?? null) === $tree->name()
+            && is_array($config['roots'] ?? null) && count($config['roots']) === 2 ? $config : null;
+    }
+
+    private function restricted(string $gedcom): bool {
+        return (bool) preg_match('/(?:^|\n)\d+ RESN (?:privacy|confidential)(?:\s|$)/i', $gedcom);
+    }
+
+    private function restrictedRecord(string $gedcom): bool {
+        return (bool) preg_match('/(?:^|\n)1 RESN (?:privacy|confidential)(?:\s|$)/i', $gedcom);
+    }
+
+    /**
+     * The same direct OBJE links used for an individual's highlighted portrait.
+     * Apply member-level record AND fact checks, including the linked media's
+     * visibility and each individual FILE fact. Ignore pending additions/deletions,
+     * explicit restrictions, non-images, and files hosted on external sites.
+     */
+    private function visibleFiles(Individual $person): iterable {
+        $level = AccessLevel::Member;
+        if (!$person->canShow($level) || !$person->canShowName($level) || $this->restrictedRecord($person->gedcom())) return;
+        foreach ($person->facts(['OBJE'], false, $level, true) as $link) {
+            if ($link->isPendingAddition() || $this->restricted($link->gedcom())) continue;
+            $media = $link->target();
+            if (!$media instanceof Media || !$media->canShow($level) || $this->restrictedRecord($media->gedcom())) continue;
+            foreach ($media->facts(['FILE'], false, $level, true) as $fact) {
+                if ($fact->isPendingAddition() || $this->restricted($fact->gedcom())) continue;
+                $file = new MediaFile($fact->gedcom(), $media);
+                if (!$file->isExternal() && $file->isImage()) yield $file;
+            }
+        }
+    }
+
+    public function getGedcomAction(ServerRequestInterface $request): ResponseInterface {
+        $tree = Validator::attributes($request)->tree();
+        $user = Validator::attributes($request)->user();
+        if (!Auth::check() || !Auth::isManager($tree, $user)) return $this->response(403, 'Acesso restrito a gestores da árvore.');
+        $config = $this->config($tree);
+        if ($config === null) return $this->response(503, 'Configuração privada indisponível.');
+        // Reuse the installed, tested scope helper. It may be gitignored locally.
+        $scopeFile = dirname(__DIR__) . '/melo-pwa/Scope.php';
+        if (!is_readable($scopeFile)) return $this->response(503, 'Módulo de genealogia indisponível.');
+        require_once $scopeFile;
+        $service = Registry::container()->get(GedcomExportService::class);
+        $export = $service->downloadResponse($tree, true, 'UTF-8', 'user', 'LF', 'familia', 'gedcom');
+        $raw = (string) $export->getBody();
+        if (strlen($raw) > 20 * 1024 * 1024) return $this->response(413, 'Árvore grande demais para este teste.');
+        try {
+            $projected = Scope::project($raw, $config['roots']);
+        } catch (\RuntimeException $e) {
+            return $this->response(422, 'Confira as referências configuradas no WebTrees.');
+        }
+        $scopeKey = hash('sha256', serialize($config['roots']));
+        $previous = Session::get(self::SESSION_KEY, []);
+        $same = is_array($previous) && ($previous['tree'] ?? null) === $tree->name() && ($previous['user'] ?? null) === $user->id()
+            && ($previous['scope'] ?? null) === $scopeKey && is_string($previous['secret'] ?? null);
+        $secret = $same ? $previous['secret'] : bin2hex(random_bytes(32));
+        $allowed = [];
+        $out = [];
+        $personId = null;
+        foreach (preg_split('/\r\n|\r|\n/', trim($projected)) ?: [] as $line) {
+            // Flush the photo tokens after each person's projected record,
+            // before the next level-zero line. No raw OBJE/File data is sent.
+            if (str_starts_with($line, '0 ')) {
+                if ($personId !== null && count($allowed) < self::MAX_FILES) {
+                    // A damaged media record must not stop the rest of the tree.
+                    try {
+                        $person = Registry::individualFactory()->make($personId, $tree);
+                        if ($person instanceof Individual) {
+                            $seen = [];
+                            foreach ($this->visibleFiles($person) as $file) {
+                                $mediaId = $file->media()->xref();
+                                $factId = $file->factId();
+                                $dedup = $mediaId . ':' . $factId;
+                                if (isset($seen[$dedup])) continue;
+                                try {
+                                    if (!$file->fileExists()) continue;
+                                } catch (\Throwable) {
+                                    continue;
+                                }
+                                $seen[$dedup] = true;
+                                $token = hash_hmac('sha256', serialize([$personId, $mediaId, $factId]), $secret);
+                                $allowed[$token] = [$personId, $mediaId, $factId];
+                                $out[] = '1 _MELO_PHOTO ' . $token;
+                                if (count($seen) >= self::MAX_PER_PERSON || count($allowed) >= self::MAX_FILES) break;
+                            }
+                        }
+                    } catch (\Throwable) {
+                        // Fail closed for this person's photos and keep genealogy.
+                    }
+                }
+                $personId = preg_match('/^0 @([^@\s]+)@ INDI$/D', $line, $m) ? $m[1] : null;
+            }
+            $out[] = $line;
+        }
+        Session::put(self::SESSION_KEY, [
+            'tree' => $tree->name(), 'user' => $user->id(), 'scope' => $scopeKey,
+            'secret' => $secret, 'allowed' => $allowed,
+        ]);
+        return $this->response(200, implode("\n", $out) . "\n", 'text/x-gedcom; charset=UTF-8')
+            ->withHeader('X-Melo-Photos', '1');
+    }
+
+    public function getPhotoAction(ServerRequestInterface $request): ResponseInterface {
+        $tree = Validator::attributes($request)->tree();
+        $user = Validator::attributes($request)->user();
+        if (!Auth::check() || !Auth::isManager($tree, $user)) return $this->response(403, 'Acesso restrito.');
+        $config = $this->config($tree);
+        if ($config === null) return $this->response(403, 'Acesso restrito.');
+        $session = Session::get(self::SESSION_KEY, []);
+        $params = $request->getQueryParams();
+        $token = $params['token'] ?? null;
+        $size = $params['size'] ?? null;
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token) ||
+            !is_string($size) || !isset(self::SIZES[$size]) || !is_array($session)
+            || ($session['tree'] ?? null) !== $tree->name() || ($session['user'] ?? null) !== $user->id()
+            || ($session['scope'] ?? null) !== hash('sha256', serialize($config['roots']))
+            || !isset($session['allowed'][$token])) return $this->response(404, 'Fotografia indisponível.');
+
+        [$personId, $mediaId, $factId] = $session['allowed'][$token];
+        try {
+            $person = Registry::individualFactory()->make($personId, $tree);
+            if (!$person instanceof Individual) return $this->response(404, 'Fotografia indisponível.');
+            // Revalidate the relationship and privacy on every request, even when
+            // a previously issued token is used or a resized image is cached.
+            foreach ($this->visibleFiles($person) as $file) {
+                if ($file->media()->xref() !== $mediaId || $file->factId() !== $factId) continue;
+                try {
+                    if (!$file->fileExists()) break;
+                    [$width, $height, $fit] = self::SIZES[$size];
+                    $watermark = Auth::needsWatermark($tree, $user);
+                    $factory = Registry::imageFactory();
+                    $image = static fn(): string => $factory->mediaFileThumbnail(
+                        $file, $width, $height, ImageOperation::from($fit), $watermark
+                    );
+                    // Only the existing private server-side cache is used. Never
+                    // cache image responses in the browser or PWA service worker.
+                    try {
+                        $modified = $tree->mediaFilesystem()->lastModified($file->filename());
+                    } catch (\Throwable) {
+                        $modified = null;
+                    }
+                    $bytes = $modified === null ? $image() : Registry::cache()->file()->remember(
+                        'melo-pwa-photo:' . hash('sha256', serialize([$tree->name(), $file->filename(), $modified, $size, $watermark])),
+                        $image,
+                        86400
+                    );
+                    if ($bytes !== '') return $this->response(200, $bytes, $file->mimeType());
+                } catch (\Throwable) {
+                    // Broken or unavailable files do not interrupt the family tree.
+                }
+                break;
+            }
+        } catch (\Throwable) {
+            // Fail closed when a record cannot be read or checked.
+        }
+        return $this->response(404, 'Fotografia indisponível.');
+    }
+};

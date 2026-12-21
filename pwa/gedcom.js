@@ -1,5 +1,5 @@
 'use strict';
-// Read-only GEDCOM projection. No full record, media, note, address or credential is retained.
+// Read-only GEDCOM projection. Only the trusted live connector may supply opaque photo tokens.
 const Gedcom = (() => {
   const LIMIT = 20 * 1024 * 1024;
   const unique = list => [...new Set(list)];
@@ -17,7 +17,7 @@ const Gedcom = (() => {
     if(/\n1 CHAR ANSI\b/.test(header))return new TextDecoder('windows-1252').decode(b);
     try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Codificação não reconhecida. Exporte novamente como UTF-8.')}
   }
-  function parse(text) {
+  function parse(text, allowPhotoTokens=false) {
     const records=[], rootRefs=[]; let current=null, header=false, trailer=false, recordTag='';
     for(const line of text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/)) {
       const m=line.match(/^(\d+) (?:@([^@\s]+)@ )?([A-Za-z0-9_]+)(?: (.*))?$/);
@@ -50,6 +50,7 @@ const Gedcom = (() => {
       const deceased=r.lines.some((l,i)=>l.level===1&&l.tag==='DEAT'&&!privateFact(r.lines,i)&&(l.value==='Y'||r.lines[i+1]?.level>1));
       // Minimize disclosure: years of people not explicitly marked deceased are not projected.
       const p={id:'g'+(persons.length+1),name,gender:r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='F'?'F':r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='M'?'M':'U',birth:deceased?eventYear('BIRT'):null,death:deceased?death:null,deceased,parents:[],spouses:[],familyUnits:[],gen:1};
+      if(allowPhotoTokens)p.photoTokens=unique(r.lines.filter((l,i)=>l.level===1&&l.tag==='_MELO_PHOTO'&&!privateFact(r.lines,i)&&/^[a-f0-9]{64}$/.test(l.value)).map(l=>l.value)).slice(0,100);
       map.set(r.xref,p);persons.push(p);
     }
     if(!persons.length)throw Error('Nenhuma pessoa visível encontrada. Confira as opções de privacidade da exportação.');
