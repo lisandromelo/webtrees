@@ -60,7 +60,7 @@ use Fisharebest\Webtrees\I18N;
                     <?= I18N::translate('Select your country or region') ?>
                 </label>
                 <div class="col-sm-9">
-                    <select id="jurisdiction" name="jurisdiction" class="form-select">
+                    <select id="jurisdiction" name="jurisdiction" class="form-select tom-select">
                         <option value=""><?= I18N::translate('&lt;select&gt;') ?></option>
                         <?php foreach ($jurisdictions as $code => $info) : ?>
                             <option value="<?= e($code) ?>"

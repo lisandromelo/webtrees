@@ -1,0 +1,211 @@
+'use strict';
+const icons={home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',tree:'<rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="16" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/><path d="M12 8v4M5 16v-4h14v4"/>',people:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-4"/><circle cx="9" cy="7" r="4"/><path d="M16 3a4 4 0 0 1 0 8"/>',relation:'<circle cx="5" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path d="M8 5h6a5 5 0 0 1 0 10h-3a2 2 0 0 0 0 4h5"/>',photo:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',quiz:'<path d="M12 22v-3M8 22h8M8 3h8v7a4 4 0 0 1-8 0zM8 5H4v2a4 4 0 0 0 4 4M16 5h4v2a4 4 0 0 1-4 4"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',chevron:'<path d="m9 18 6-6-6-6"/>',arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',check:'<path d="m5 12 4 4L19 6"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',leaf:'<path d="M12 21V8m0 4C5 12 3 8 3 3c5 0 9 2 9 9Zm0 4c7 0 9-4 9-9-5 0-9 2-9 9Z"/>',refresh:'<path d="M20 7v5h-5M4 17v-5h5M4 12a8 8 0 0 1 13.7-5.7L20 9M4 15l2.3 2.7A8 8 0 0 0 20 12"/>',book:'<path d="M12 7C8 4 5 4 2 5v14c4-1 7 0 10 2 3-2 6-3 10-2V5c-3-1-6-1-10 2v14"/>'};
+const icon=n=>'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+(icons[n]||icons.info)+'</svg>';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const readLocal=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const writeLocal=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const nav=[['home','home','Início'],['tree','tree','Árvore'],['people','people','Pessoas'],['relation','relation','Parentesco'],['memories','photo','Memórias'],['quiz','quiz','Quiz familiar']];
+const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',treeMode:'desc',zoom:1,query:'',gen:0,group:'generation',a:null,b:null,relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)};
+let people=[],memories=[],questions=[],installEvent=null,toastTimer;
+let realSource=null,pendingImport=null;
+const isReal=()=>!!realSource;
+const spouses=p=>p?.spouses??(p?.spouse?[p.spouse]:[]);
+const genKey=p=>p.gen??-999;
+const genLabel=g=>g===-999?'Sem geração definida':g<0?Math.abs(g)+'ª geração anterior':g+'ª geração';
+const generations=()=>[...new Set(people.map(genKey))].sort((a,b)=>(a===-999?1e9:a)-(b===-999?1e9:b));
+const rootPerson=()=>get(realSource?.root||'a1')||people[0];
+const secondRoot=()=>get(realSource?.roots?.[1])||get(spouses(rootPerson())[0]);
+const defaultA=()=>isReal()?rootPerson()?.id:'c1';
+const defaultB=()=>isReal()?(people.find(p=>p.id!==defaultA())?.id||defaultA()):'c3';
+const get=id=>people.find(p=>p.id===id);
+const children=id=>people.filter(p=>p.parents.includes(id));
+const initials=p=>p.name.split(' ').map(w=>w[0]).filter(Boolean).filter((x,i,a)=>i===0||i===a.length-1).join('').toUpperCase();
+const first=p=>p?.name.split(' ')[0]||'';
+const years=p=>p.death?(p.birth?p.birth+' – '+p.death:'Falec. '+p.death):p.birth?'Nasc. '+p.birth:p.deceased?'Falecido(a)':'Datas não exibidas';
+const avatar=p=>p?'<span class="avatar '+(p.gender==='F'?'f':'')+' '+(p.gen===1?'g1':'')+'">'+esc(initials(p))+'</span>':'<span class="avatar">'+icon('user')+'</span>';
+const btn=(text,action,extra='',cls='btn',ico='')=>'<button type="button" class="'+cls+'" data-action="'+action+'" '+extra+'>'+(ico?icon(ico):'')+esc(text)+'</button>';
+const navBtn=([key,ico,label],mobile=false)=>'<button class="'+(mobile?'':'nav-item ') +(state.page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+icon(ico)+'<span>'+label+'</span></button>';
+const logo=()=>'<span class="logo-mark">'+icon('leaf')+'</span>';
+const title=(t,desc='')=>'<div class="page-head"><div><h1>'+esc(t)+'</h1>'+(desc?'<p>'+esc(desc)+'</p>':'')+'</div></div>';
+const options=(id,placeholder='')=>(placeholder?'<option value="">'+placeholder+'</option>':'')+[...people].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(p=>'<option value="'+p.id+'" '+(id===p.id?'selected':'')+'>'+esc(p.name)+' · '+genLabel(genKey(p))+'</option>').join('');
+function personCard(p){return '<button class="person-card" data-action="profile" data-id="'+p.id+'">'+avatar(p)+'<span class="person-info"><strong class="name">'+esc(p.name)+'</strong><small>'+years(p)+' · '+genLabel(genKey(p))+'</small></span>'+icon('chevron')+'</button>'}
+function navTo(page,params={}){Object.assign(state,params);state.page=page;const hash=page==='profile'?(isReal()?'profile':'profile/'+state.personId):page; if(location.hash.slice(1)!==hash)location.hash=hash;render();window.scrollTo({top:0,behavior:'instant'});}
+function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('visible'),2600)}
+function dialog(title,body){const d=document.querySelector('#dialog');d.innerHTML='<div class="dialog-head"><h2>'+esc(title)+'</h2><button class="icon-button" aria-label="Fechar" data-action="close">'+icon('close')+'</button></div>'+body;if(!d.open)d.showModal()}
+function closeDialog(){pendingImport=null;const d=document.querySelector('#dialog');if(d.open)d.close();d.innerHTML=''}
+function render(){
+ const me=get(state.me), active=state.page;
+ document.querySelector('#app').innerHTML='<aside class="sidebar"><div class="brand">'+logo()+'<div><strong>Família Melo</strong><small>Nossas raízes</small></div></div><nav class="nav" aria-label="Navegação principal">'+nav.map(n=>navBtn(n)).join('')+'</nav><div class="side-bottom"><button class="nav-item" data-action="install">'+icon('download')+' Instalar aplicativo</button><button class="nav-item" data-action="data-source">'+icon('book')+' Fonte genealógica</button><div class="side-note">'+(isReal()?'Dados de sessão · somente leitura':'Versão demonstrativa · dados fictícios')+'</div></div></aside><div class="layout"><header class="header"><button class="mobile-brand" data-action="nav" data-page="home">'+logo()+'<span>Família Melo</span></button><form class="header-search" id="global-search">'+icon('search')+'<label class="sr-only" for="global-q">Buscar um familiar</label><input id="global-q" placeholder="Buscar um familiar..." autocomplete="off"></form><div class="top-actions"><button class="icon-button mobile-extra" data-action="search" aria-label="Buscar">'+icon('search')+'</button><button class="me-button" data-action="identify" aria-label="Escolher minha pessoa de referência">'+avatar(me)+'<span class="me-name">'+(me?esc(first(me)):'Minha identidade')+'<small>'+(me?'Pessoa de referência':'Identifique-se na árvore')+'</small></span>'+icon('chevron')+'</button></div></header><main class="page" id="main"><div class="demo">'+icon('info')+'<span>'+(isReal()?(realSource.mode==='couple'?'webtrees conectado':'GEDCOM do webtrees')+' · '+people.length+' pessoas · somente nesta sessão':'Versão de demonstração — dados e fotografia fictícios')+'</span><button class="source-link" data-action="data-source">'+(isReal()?'Gerenciar dados':window.MELO_WEBTREES_ENDPOINT?'Conectar ao webtrees':'Importar GEDCOM')+'</button></div>'+({home:homeView,tree:treeView,people:peopleView,profile:profileView,relation:relationView,memories:memoriesView,quiz:quizView,more:moreView}[active]||homeView)()+'</main></div><nav class="bottom-nav" aria-label="Navegação móvel">'+nav.slice(0,4).map(n=>navBtn(n,true)).join('')+'<button class="'+(['more','memories','quiz'].includes(active)?'active':'')+'" data-action="nav" data-page="more">'+icon('menu')+'<span>Mais</span></button></nav>';
+ if(state.page==='tree')requestAnimationFrame(()=>centerTree());
+}
+function homeView(){
+ const me=get(state.me);
+ const features=[['tree','tree','Árvore familiar','Explore nossas origens e os ramos da família.'],['relation','relation','Meu parentesco','Descubra o que conecta duas pessoas.'],['memories','photo','Memórias','Recordações e fotografias da família.'],['quiz','quiz','Quiz familiar','Teste seus conhecimentos genealógicos.']];
+ return '<section class="hero"><div class="hero-copy"><span class="hero-kicker">'+(me?'Olá, '+esc(first(me))+'!':'Bem-vindo à nossa família')+'</span><h1>Nossas raízes,<br>nossa história.</h1><p>Conheça as gerações, descubra os parentescos e preserve as histórias que nos unem.</p>'+btn('Explorar a árvore','nav','data-page="tree"','btn light','tree')+'</div><div class="hero-img" role="img" aria-label="Fotografia ilustrativa de uma família reunida numa casa de campo"></div></section><section class="section"><div class="section-head"><h2>Descubra a família</h2></div><div class="feature-grid">'+features.map(([page,i,t,d])=>'<button class="feature" data-action="nav" data-page="'+page+'"><span class="feature-icon">'+icon(i)+'</span><strong>'+t+'</strong><p>'+d+'</p></button>').join('')+'</div></section><div class="lower-grid section"><section class="panel"><div class="section-head"><h2>Nossas gerações</h2><button class="link" data-action="nav" data-page="people">Ver pessoas</button></div><div class="stat-grid">'+generations().map(g=>'<button class="generation" data-action="generation" data-gen="'+g+'"><strong>'+(g===-999?'—':g<0?Math.abs(g)+'ª ant.':g+'ª')+'</strong><span>'+people.filter(p=>genKey(p)===g).length+'</span><small>pessoas</small></button>').join('')+'</div></section><section class="panel"><div class="section-head"><h2>De onde viemos</h2></div><div class="roots-card">'+avatar(rootPerson())+(secondRoot()?avatar(secondRoot()):'')+'<div><strong>'+esc(isReal()?(realSource.roots?rootPerson().name+' e '+secondRoot().name:rootPerson().name):'Antônio e Rosa')+'</strong><p class="sub">'+(isReal()?'Pessoa de referência selecionada.':'O casal fundador da árvore de exemplo.')+'</p></div></div><div style="margin-top:14px">'+btn('Conhecer as origens','profile','data-id="'+rootPerson().id+'"','btn secondary small')+'</div></section></div><section class="section panel"><div class="section-head"><div><h2>Leve a família com você</h2><p class="sub">Adicione o aplicativo à tela inicial do celular.</p></div><button class="icon-button" aria-label="Instalar aplicativo" data-action="install">'+icon('download')+'</button></div>'+btn('Como instalar','install','','btn secondary small')+'</section>';
+}
+function peopleView(){return title('Pessoas','Encontre familiares pelo nome e explore as diferentes gerações.')+'<div class="toolbar"><div class="search-box">'+icon('search')+'<input id="people-q" aria-label="Buscar pessoas" placeholder="Digite um nome..." value="'+esc(state.query)+'"></div><div class="pills">'+[0,...generations()].map(g=>'<button class="pill '+(state.gen===g?'active':'')+'" data-action="filter-gen" data-gen="'+g+'">'+(g===0?'Todas':genLabel(g))+'</button>').join('')+'</div></div><div class="pills"><button class="pill '+(state.group==='generation'?'active':'')+'" data-action="group" data-group="generation">Por geração</button><button class="pill '+(state.group==='family'?'active':'')+'" data-action="group" data-group="family">Por família</button></div><div id="people-results">'+peopleResults()+'</div>'}
+function peopleResults(){const list=people.filter(p=>(!state.gen||genKey(p)===state.gen)&&norm(p.name).includes(norm(state.query)));if(!list.length)return '<div class="empty">Nenhuma pessoa encontrada.</div>';if(state.group==='generation')return generations().map(g=>{const rows=list.filter(p=>genKey(p)===g);return rows.length?'<div class="group-label">'+genLabel(g)+' · '+rows.length+' '+(rows.length===1?'pessoa':'pessoas')+'</div><div class="people-grid">'+rows.map(personCard).join('')+'</div>':''}).join('');
+ const branches=isReal()?realBranches():[['Casal de origem',['a1','a2']],['Família de Carlos e Teresa',['b1','b4','c1','c2','c7','d1','d2']],['Família de Helena e Roberto',['b2','b5','c3','c4','c8','d3','d4']],['Família de Paulo e Lúcia',['b3','b6','c5','c6']]];return branches.map(([label,ids])=>{const rows=list.filter(p=>ids.includes(p.id));return rows.length?'<div class="group-label">'+esc(label)+'</div><div class="people-grid">'+rows.map(personCard).join('')+'</div>':''}).join('')}
+function treeLayout(root,mode){
+ const levels=[],edges=[],nodes=[];let leafIndex=0;
+ const walk=(id,depth,anc=[])=>{if(anc.includes(id)||!get(id)||nodes.length>=1500||depth>35)return null;const n={p:get(id),depth,x:0};nodes.push(n);(levels[depth]??=[]).push(n);const next=mode==='desc'?children(id).map(p=>p.id):get(id).parents;const kids=next.map(pid=>walk(pid,depth+1,[...anc,id])).filter(Boolean);n.x=kids.length?(kids[0].x+kids.at(-1).x)/2:leafIndex++*160+69;for(const k of kids)edges.push([n,k]);return n};
+ walk(root,0);const maxDepth=levels.length-1;nodes.forEach(n=>n.y=(mode==='desc'?n.depth:maxDepth-n.depth)*151+12);return {nodes,edges,width:Math.max(170,leafIndex*160-22),height:(maxDepth+1)*151-18};
+}
+function treeView(){let root=get(state.treeId)||people[0];const lay=treeLayout(root.id,state.treeMode);const z=state.zoom;const lines=lay.edges.map(([a,b])=>{const top=a.y<b.y?a:b,bottom=a.y<b.y?b:a;const my=(top.y+103+bottom.y)/2;return '<path d="M'+top.x+' '+(top.y+103)+'V'+my+'H'+bottom.x+'V'+bottom.y+'" fill="none" stroke="#a9b9a3" stroke-width="1.8"/>'}).join('');
+ return title('Árvore genealógica','Selecione uma pessoa, explore os ramos e toque nos cartões para conhecer cada familiar.')+'<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select><div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div></div><div class="tree-wrap"><div class="tree-toolbar"><small>Referência: <strong>'+esc(root.name)+'</strong> · '+lay.nodes.length+' cartões'+(lay.nodes.length>=1500?' · limite de visualização':'')+'</small><div class="zoom"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small>'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom">'+icon('plus')+'</button><button class="icon-button" data-action="reset-zoom" aria-label="Recentralizar árvore">'+icon('refresh')+'</button></div></div><div class="tree-viewport" id="tree-viewport"><div style="width:'+Math.round(lay.width*z)+'px;height:'+Math.round(lay.height*z)+'px;position:relative;margin:auto"><div class="tree-stage" style="width:'+lay.width+'px;height:'+lay.height+'px;transform:scale('+z+')"><svg class="tree-lines" width="'+lay.width+'" height="'+lay.height+'" aria-hidden="true">'+lines+'</svg>'+lay.nodes.map(n=>'<button class="tree-node '+(n.p.id===root.id?'focus':'')+'" style="left:'+(n.x-69)+'px;top:'+n.y+'px" data-action="profile" data-id="'+n.p.id+'" '+(n.p.id===root.id?'id="tree-focus"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+'</strong><small>'+years(n.p)+'</small></button>').join('')+'</div></div></div><div class="tree-legend">'+icon('info')+' Deslize horizontalmente e verticalmente para explorar. Use + e − para ampliar ou reduzir.</div></div>'}
+function centerTree(){const vp=document.querySelector('#tree-viewport'),node=document.querySelector('#tree-focus');if(!vp||!node)return;const a=node.getBoundingClientRect(),b=vp.getBoundingClientRect();vp.scrollLeft+=a.left+a.width/2-b.left-b.width/2;if(state.treeMode==='asc')vp.scrollTop=vp.scrollHeight;else vp.scrollTop=0;}
+function profileView(){const p=get(state.personId);if(!p)return title('Pessoa não encontrada');const parents=p.parents.map(get).filter(Boolean),siblings=people.filter(x=>x.id!==p.id&&p.parents.length&&p.parents.some(id=>x.parents.includes(id))),kids=children(p.id),sp=spouses(p).map(get).filter(Boolean),me=get(state.me);const rel=me&&me.id!==p.id?relationship(me.id,p.id):null;
+ const group=(name,arr)=>arr.length?'<section class="panel"><h2>'+name+'</h2><div class="person-list">'+arr.map(personCard).join('')+'</div></section>':'';
+ return '<button class="back" data-action="nav" data-page="people">'+icon('arrow')+' Pessoas</button><div class="profile-top">'+avatar(p)+'<div><span class="tag">'+genLabel(genKey(p))+'</span><h1>'+esc(p.name)+'</h1><p class="sub">'+years(p)+(me?.id===p.id?' · Você':rel?' · '+esc(rel.title):'')+'</p></div><div class="profile-actions">'+btn('Ver na árvore','focus-tree','data-id="'+p.id+'"','btn','tree')+btn('Ver parentesco','person-relation','data-id="'+p.id+'"','btn secondary','relation')+'</div></div><div class="profile-grid"><section class="panel"><h2>História de vida</h2><p>'+esc(p.bio||(isReal()?'Dados resumidos da pessoa na exportação. Notas e fotografias não são importadas nesta etapa.':'Biografia ainda não adicionada. Este perfil faz parte da árvore de demonstração.'))+'</p><div style="margin-top:14px">'+btn(me?.id===p.id?'Minha pessoa de referência':'Esta pessoa sou eu','set-me','data-id="'+p.id+'"','btn secondary small','user')+'</div></section><section class="panel"><h2>Descendência</h2><div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">'+[1,2,3].map((n)=>{let ids=[p.id];for(let j=0;j<n;j++)ids=[...new Set(ids.flatMap(id=>children(id).map(c=>c.id)))];return '<div class="generation"><strong>'+ids.length+'</strong><small>'+['Filhos','Netos','Bisnetos'][n-1]+'</small></div>'}).join('')+'</div></section>'+group('Pais',parents)+group('Cônjuges',sp)+group('Filhos',kids)+group('Irmãos',siblings)+'</div>'}
+function ancestors(id){const m=new Map([[id,0]]),q=[id];while(q.length){const a=q.shift();for(const p of get(a)?.parents||[]){if(!m.has(p)){m.set(p,m.get(a)+1);q.push(p)}}}return m}
+function neighbors(id){const p=get(id);return [...p.parents.map(x=>[x,'pai/mãe']),...children(id).map(x=>[x.id,'filho(a)']),...spouses(p).map(x=>[x,'cônjuge'])];}
+function pathBetween(a,b,bloodOnly=false){const queue=[[a]],seen=new Set([a]);while(queue.length){const path=queue.shift(),last=path.at(-1);if(last===b)return path;for(const [n,type] of neighbors(last)){if((!bloodOnly||type!=='cônjuge')&&!seen.has(n)&&get(n)){seen.add(n);queue.push([...path,n])}}}return []}
+function relationship(a,b){if(!get(a)||!get(b))return {title:'Selecione duas pessoas',path:[]};if(a===b)return {title:'A mesma pessoa',path:[a]};const pa=get(a),pb=get(b),A=ancestors(a),B=ancestors(b),common=[...A.keys()].filter(id=>B.has(id)).sort((x,y)=>A.get(x)+B.get(x)-A.get(y)-B.get(y));let t='',detail='',path=[];
+ if(spouses(pa).includes(b)){t='Cônjuges';detail='As duas pessoas formam um casal.';path=[a,b]}
+ else if(common.length){const k=common[0],da=A.get(k),db=B.get(k),female=pb.gender==='F';path=pathBetween(a,b,true);if(db===0)t=pb.gender==='U'?'Ascendente':({1:female?'Mãe':'Pai',2:female?'Avó':'Avô',3:female?'Bisavó':'Bisavô'})[da]||'Ascendente';else if(da===0)t=pb.gender==='U'?'Descendente':({1:female?'Filha':'Filho',2:female?'Neta':'Neto',3:female?'Bisneta':'Bisneto'})[db]||'Descendente';else if(da===1&&db===1)t='Irmãos';else if(db===1)t=pb.gender==='U'?'Parente colateral (ascendente)':da===2?(female?'Tia':'Tio'):(female?'Tia-avó':'Tio-avô');else if(da===1)t=pb.gender==='U'?'Parente colateral (descendente)':db===2?(female?'Sobrinha':'Sobrinho'):(female?'Sobrinha-neta':'Sobrinho-neto');else {const degree=Math.min(da,db)-1;const removal=Math.abs(da-db);t='Primos de '+degree+'º grau'+(removal?' · '+removal+' '+(removal>1?'gerações':'geração')+' de diferença':'')}
+ detail=da===0||db===0?pb.name+' está na linha direta de parentesco.':'Ancestral em comum: '+get(k).name+'.';
+ }else{path=pathBetween(a,b);if(path.length){t='Parentesco por afinidade';detail='Conexão familiar por meio de casamento.'}else{t='Conexão não encontrada';detail='Não há um caminho entre as duas pessoas nesta árvore.'}}
+ return {title:t,detail,path};
+}
+function edgeLabel(a,b){const A=get(a),B=get(b);if(A.parents.includes(b))return B.gender==='F'?'mãe':B.gender==='M'?'pai':'progenitor(a)';if(B.parents.includes(a))return B.gender==='F'?'filha':B.gender==='M'?'filho':'filho(a)';if(spouses(A).includes(b))return 'cônjuge';return 'familiar'}
+function relationView(){const a=state.a||state.me||defaultA(),b=state.b||defaultB();state.a=a;state.b=b;const r=state.relation?relationship(a,b):null;return title('Como somos parentes?','Compare duas pessoas e descubra o caminho que as conecta na árvore genealógica.')+'<div class="relation-layout"><div class="panel fields"><div class="field"><label for="rel-a">Pessoa de referência</label><select class="select" id="rel-a">'+options(a)+'</select></div><div class="field"><label for="rel-b">Outra pessoa</label><select class="select" id="rel-b">'+options(b)+'</select></div>'+btn('Descobrir parentesco','find-relation','','btn','relation')+btn('Inverter pessoas','swap-relation','','btn secondary')+'</div><section class="panel relation-result">'+(r?'<div class="match-title"><small>'+esc(first(get(a)))+' e '+esc(first(get(b)))+'</small><h2>'+esc(r.title)+'</h2><p>'+esc(r.detail||'')+'</p></div><div class="path-list">'+r.path.map((id,i)=> (i?'<span class="path-label">'+icon('arrow')+esc(edgeLabel(r.path[i-1],id))+'</span>':'')+'<button class="path-step" data-action="profile" data-id="'+id+'">'+avatar(get(id))+'<span><strong>'+esc(get(id).name)+'</strong><br><small>'+genLabel(genKey(get(id)))+'</small></span></button>').join('')+'</div>':'<div style="padding:32px 12px;color:var(--muted)"><span class="feature-icon" style="margin:0 auto 14px">'+icon('relation')+'</span><h2>Uma história em comum</h2><p style="margin-top:10px">Escolha duas pessoas para visualizar a conexão entre elas.</p></div>')+'</section></div>'}
+function memoriesView(){if(isReal())return title('Memórias da família','As fotografias reais ainda não foram vinculadas.')+'<div class="empty">Nesta etapa, a leitura do GEDCOM não inclui fotografias, notas ou documentos.</div>';return title('Memórias da família','Um espaço para preservar fotografias, histórias e lembranças de várias gerações.')+'<div class="memory-grid">'+memories.map(m=>'<button class="memory-card" data-action="memory" data-id="'+m.id+'"><img src="'+m.image+'" alt="Fotografia ilustrativa de um encontro familiar"><div class="memory-copy"><span class="tag">'+esc(m.kind)+'</span><h3 style="margin-top:9px">'+esc(m.title)+'</h3><p>'+esc(m.year)+'</p><p>'+esc(m.description)+'</p></div></button>').join('')+'</div>'}
+function quizView(){if(!questions.length)return title('Quiz familiar','As perguntas serão geradas quando houver vínculos suficientes.')+'<div class="empty">Não há perguntas disponíveis para este ramo.</div>';const score=state.answers.reduce((n,a,i)=>n+(a===questions[i].correct?1:0),0);if(state.quizDone)return title('Quiz familiar','')+'<section class="panel quiz center stack"><span class="feature-icon" style="margin:auto;width:64px;height:64px">'+icon('quiz')+'</span><h1>'+score+'/'+questions.length+'</h1><h2>'+(score===questions.length?'Parabéns! Você acertou todas!':'Muito bem!')+'</h2><p class="sub">Seu melhor resultado neste dispositivo: '+state.quizBest+'/'+questions.length+'.</p>'+btn('Jogar novamente','restart-quiz')+btn('Explorar a árvore','nav','data-page="tree"','btn secondary')+'</section>';
+const q=questions[state.quizIndex],answered=state.answers.length>state.quizIndex,chosen=state.answers[state.quizIndex];return title('Quiz familiar','Teste seus conhecimentos sobre a árvore selecionada.')+'<section class="panel quiz"><div style="display:flex;justify-content:space-between"><strong>Pergunta '+(state.quizIndex+1)+' de '+questions.length+'</strong><small>'+score+' acertos</small></div><div class="progress"><span style="width:'+100*(state.quizIndex+Number(answered))/questions.length+'%"></span></div><h2 class="question">'+esc(q.q)+'</h2><div class="answers">'+q.options.map((o,i)=>'<button class="answer '+(answered&&i===q.correct?'correct':answered&&i===chosen?'wrong':'')+'" data-action="answer" data-i="'+i+'" '+(answered?'disabled':'')+'><span class="answer-letter">'+String.fromCharCode(65+i)+'</span>'+esc(o)+'</button>').join('')+'</div>'+(answered?'<div class="quiz-feedback"><strong>'+(chosen===q.correct?'Resposta correta!':'Quase lá!')+'</strong><p>'+esc(q.explanation)+'</p></div>'+btn(state.quizIndex===questions.length-1?'Ver resultado':'Próxima pergunta','next-quiz'):'')+'</section>'}
+function moreView(){return title('Mais','Memórias, atividades e configurações do aplicativo.')+'<section class="panel stack"><button class="person-card" data-action="data-source"><span class="feature-icon">'+icon('book')+'</span><span class="person-info"><strong>Fonte genealógica</strong><small>'+(isReal()?'Dados carregados nesta sessão':'Carregar exportação do webtrees')+'</small></span>'+icon('chevron')+'</button>'+[['memories','photo','Memórias da família'],['quiz','quiz','Quiz familiar']].map(([page,i,t])=>'<button class="person-card" data-action="nav" data-page="'+page+'"><span class="feature-icon">'+icon(i)+'</span><span class="person-info"><strong>'+t+'</strong></span>'+icon('chevron')+'</button>').join('')+'<button class="person-card" data-action="identify"><span class="feature-icon">'+icon('user')+'</span><span class="person-info"><strong>Minha identidade</strong><small>'+(get(state.me)?esc(get(state.me).name):'Identifique-se na árvore')+'</small></span>'+icon('chevron')+'</button><button class="person-card" data-action="install"><span class="feature-icon">'+icon('download')+'</span><span class="person-info"><strong>Instalar no celular</strong><small>Adicionar à tela inicial</small></span>'+icon('chevron')+'</button></section>'}
+function realBranches(){
+ const root=rootPerson(), used=new Set(), groups=[];
+ const add=(label,ids)=>{const unique=[...new Set(ids)].filter(id=>get(id)&&!used.has(id));unique.forEach(id=>used.add(id));if(unique.length)groups.push([label,unique]);};
+ add('Núcleo de referência',realSource.roots||[root.id,...spouses(root)]);
+ const branchIds=[...new Set((realSource.roots||[root.id]).flatMap(id=>children(id).map(p=>p.id)))];
+ for(const child of branchIds.map(get)){
+   const direct=[...Gedcom.descendants(child.id,people).keys()];
+   add('Família de '+child.name,direct.flatMap(id=>[id,...spouses(get(id))]));
+ }
+ if(realSource.mode==='couple')add('Ascendentes do casal',people.filter(p=>p.gen<0).map(p=>p.id));
+ add('Outros familiares',people.map(p=>p.id));return groups;
+}
+function realQuiz(list){
+ const byId=new Map(list.map(p=>[p.id,p])),valid=list.filter(p=>p.parents.length&&p.name),out=[];
+ const names=[...new Set(list.map(p=>p.name))];
+ for(const p of valid){
+   if(out.length>=5)break;
+   const parents=p.parents.map(x=>byId.get(x)).filter(Boolean);
+   if(!parents.length)continue;
+   const parent=parents[0],forbidden=new Set([p.name,...parents.map(x=>x.name)]);
+   const wrong=names.filter(x=>!forbidden.has(x)).slice(0,3);
+   if(wrong.length<3)continue;
+   const pos=out.length%4,opts=[...wrong];opts.splice(pos,0,parent.name);
+   out.push({q:'Quem aparece como um dos pais de '+p.name+'?',options:opts,correct:pos,explanation:parent.name+' está registrado(a) como um dos pais de '+p.name+'.'});
+ }
+ return out;
+}
+function sourceDialog(){
+ pendingImport=null;
+ if(window.MELO_WEBTREES_ENDPOINT){
+  dialog('Conexão com webtrees','<p>Consulte o ramo de Cesário e Rita diretamente no webtrees. A conexão utiliza sua sessão e o recorte configurado no servidor, sem exportação manual.</p>'+(isReal()?'<div class="source-summary"><strong>Dados conectados</strong><p>'+people.length+' pessoas nesta sessão.</p></div>':'<p class="sub">Para esta etapa de validação, entre no webtrees como gestor da árvore.</p>')+'<div class="stack" style="margin-top:14px">'+btn(isReal()?'Atualizar dados':'Conectar ao webtrees','connect-webtrees','','btn','refresh')+(isReal()?btn('Desconectar e apagar dados da sessão','clear-source','','btn secondary'):'')+'</div><p id="import-status" class="sub" role="status"></p>');
+  return;
+ }
+ dialog('Fonte genealógica',
+  (isReal()?'<div class="source-summary"><strong>'+(realSource.mode==='couple'?'Conectado ao webtrees':'GEDCOM carregado')+'</strong><p>'+people.length+' pessoas · '+esc(rootPerson().name)+' · '+(realSource.mode==='couple'?'Ascendentes e descendentes do casal':realSource.mode==='all'?'Árvore completa':'Descendentes e cônjuges')+'</p></div>':'<p class="sub">A árvore demonstrativa continua disponível. Você pode experimentar a interface com uma exportação do seu webtrees.</p>')+
+  '<p>Selecione um arquivo <strong>.ged</strong> exportado pelo webtrees com as regras de privacidade apropriadas. O arquivo será processado no navegador, sem envio ao servidor.</p>'+
+  '<label for="ged-file" class="field-label">Arquivo GEDCOM</label><input id="ged-file" class="input file-input" type="file" accept=".ged,.gedcom,text/plain,application/octet-stream">'+
+  '<p class="sub">Os dados serão descartados ao fechar ou recarregar o aplicativo. Não são importados documentos, fotografias, notas, nem datas de nascimento de pessoas não marcadas como falecidas.</p><div class="stack" style="margin-top:14px">'+
+  btn('Ler arquivo','import-file','','btn','book')+(window.MELO_WEBTREES_ENDPOINT?btn('Conectar ao webtrees','connect-webtrees','','btn secondary','refresh'):'')+
+  (isReal()?btn('Voltar à demonstração','clear-source','','btn secondary'):'')+'</div><p id="import-status" class="sub" role="status"></p>');
+}
+async function importFile(){
+ const input=document.querySelector('#ged-file'),file=input?.files?.[0],status=document.querySelector('#import-status');
+ if(!file){status.textContent='Selecione um arquivo .ged válido.';return}
+ if(file.size>Gedcom.LIMIT){status.textContent='O arquivo excede 20 MB.';return}
+ status.textContent='Lendo o GEDCOM localmente...';
+ try{
+   const data=Gedcom.parse(Gedcom.decode(await file.arrayBuffer()));
+   if(!document.querySelector('#dialog').open || document.querySelector('#ged-file')!==input)return;
+   showImportOptions(data);
+ }catch(e){if(status)status.textContent=e.message||'Não foi possível ler o arquivo.'}
+}
+function showImportOptions(data){
+   pendingImport=data;
+   const sorted=[...data.persons].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+   dialog('Selecionar ramo familiar','<div class="source-summary"><strong>'+data.persons.length+' pessoas visíveis</strong><p>'+data.families+' famílias com vínculos visíveis'+(data.excluded?' · '+data.excluded+' registros omitidos':'')+'</p></div><p class="sub">Escolha o antepassado que será a referência da árvore. Nenhuma pessoa é associada automaticamente à sua identidade.</p><label class="field-label" for="import-root">Pessoa de referência</label><select id="import-root" class="select"><option value="">Selecione o antepassado...</option>'+sorted.map(p=>'<option value="'+p.id+'">'+esc(p.name)+(p.birth?' · '+p.birth:'')+' · '+esc(p.id)+'</option>').join('')+'</select><label class="field-label" for="import-scope">Abrangência</label><select id="import-scope" class="select"><option value="desc">Descendentes e seus cônjuges</option><option value="all">Todas as pessoas visíveis na exportação</option></select><div class="stack" style="margin-top:15px">'+btn('Carregar árvore','apply-import','','btn','tree')+btn('Escolher outro arquivo','data-source','','btn secondary')+'</div><p id="import-status" class="sub" role="status"></p>');
+}
+async function connectWebtrees(){
+ const status=document.querySelector('#import-status');
+ try{
+  const url=new URL(window.MELO_WEBTREES_ENDPOINT,location.href);
+  if(url.origin!==location.origin||url.username||url.password)throw Error('A conexão precisa estar hospedada no mesmo endereço do webtrees.');
+  status.textContent='Consultando o webtrees com a sessão atual...';
+  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'text/x-gedcom'}});
+  if(response.status===422)throw Error('Não foi possível localizar o casal de referência. Confira os XREFs ou nomes configurados no webtrees.');
+  if(response.status===403||response.status===401)throw Error('Acesso restrito. Entre no webtrees como gestor da árvore.');
+  if(!response.ok||!response.headers.get('Content-Type')?.includes('text/x-gedcom'))throw Error('A rota de leitura ainda não está disponível.');
+  const data=Gedcom.parse(Gedcom.decode(await response.arrayBuffer()));
+  if(!document.querySelector('#dialog').open || document.querySelector('#import-status')!==status)return;
+  const result=Gedcom.coupleScope(data);
+  activateReal(result);
+ }catch(e){if(status)status.textContent=e.message||'Não foi possível consultar o webtrees.'}
+}
+function applyImport(){
+ if(!pendingImport)return;
+ const root=document.querySelector('#import-root').value,mode=document.querySelector('#import-scope').value,status=document.querySelector('#import-status');
+ if(!root){status.textContent='Escolha o antepassado de referência.';return}
+ try{
+   const result=Gedcom.scope(pendingImport,root,mode);
+   activateReal(result);
+ }catch(e){status.textContent=e.message}
+}
+function activateReal(result){
+   realSource={root:result.root,roots:result.roots,mode:result.mode};people=result.people;memories=[];questions=realQuiz(people);
+   pendingImport=null;
+   Object.assign(state,{personId:result.root,treeId:result.root,treeMode:'desc',zoom:1,me:null,a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:0});
+   closeDialog();navTo('home');toast(people.length+' pessoas carregadas apenas nesta sessão.');
+}
+function restoreDemo(){
+ pendingImport=null;realSource=null;people=demoData.persons;memories=demoData.memories;questions=demoData.quiz;
+ Object.assign(state,{personId:'a1',treeId:'a1',treeMode:'desc',zoom:1,me:readLocal('melo.me',null),a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)});
+ closeDialog();navTo('home');toast('Dados da sessão descartados.');
+}
+
+function identify(){dialog('Quem é você na árvore?','<p class="sub">'+(isReal()?'Escolha sua pessoa de referência. A seleção não autentica o usuário e será descartada ao fechar ou recarregar a página.':'Escolha uma pessoa fictícia para experimentar os parentescos personalizados. Essa seleção fica apenas neste dispositivo.')+'</p><label class="sr-only" for="identity-select">Escolha seu perfil</label><select class="select" id="identity-select">'+options(state.me,'Selecionar pessoa...')+'</select><div class="stack" style="margin-top:14px">'+btn('Confirmar identidade','confirm-identity')+(state.me?btn('Limpar seleção','clear-identity','','btn secondary'):'')+'</div>')}
+async function install(){if(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone){toast('O aplicativo já está aberto no modo instalado.');return}if(installEvent){await installEvent.prompt();const result=await installEvent.userChoice;installEvent=null;if(result.outcome==='accepted')toast('Instalação solicitada.');return}dialog('Instalar Família Melo','<p>Você pode adicionar o aplicativo à tela inicial sem acessar uma loja de aplicativos.</p><h3>Android (Chrome ou Brave)</h3><ol><li>Abra este endereço no navegador.</li><li>Toque no menu do navegador (⋮).</li><li>Escolha “Instalar aplicativo” ou “Adicionar à tela inicial”.</li></ol><h3>iPhone (Safari)</h3><ol><li>Abra o aplicativo no Safari.</li><li>Toque em Compartilhar.</li><li>Selecione “Adicionar à Tela de Início”.</li></ol><p class="sub">A opção depende do navegador e das permissões da hospedagem. A experiência offline está prevista apenas para os dados demonstrativos.</p>')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const d=b.dataset;switch(d.action){
+ case 'nav':closeDialog();navTo(d.page,d.page==='people'?{query:'',gen:0}:{});break;
+ case 'search':navTo('people',{query:'',gen:0});setTimeout(()=>document.querySelector('#people-q')?.focus(),10);break;
+ case 'generation':navTo('people',{gen:Number(d.gen),query:'',group:'generation'});break;
+ case 'filter-gen':state.gen=Number(d.gen);render();break;
+ case 'group':state.group=d.group;render();break;
+ case 'profile':closeDialog();navTo('profile',{personId:d.id});break;
+ case 'focus-tree':navTo('tree',{treeId:d.id,zoom:1,treeMode:'desc'});break;
+ case 'tree-mode':state.treeMode=d.mode;render();break;
+ case 'zoom':state.zoom=Math.min(1.65,Math.max(.4,state.zoom+Number(d.delta)));render();break;
+ case 'reset-zoom':state.zoom=1;render();break;
+ case 'identify':identify();break;
+ case 'confirm-identity':{const value=document.querySelector('#identity-select').value;if(!get(value)){toast('Escolha uma pessoa.');break}state.me=value;state.a=value;state.relation=false;if(!isReal())writeLocal('melo.me',value);closeDialog();render();toast('Pessoa de referência definida.');break}
+ case 'clear-identity':state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null);closeDialog();render();toast('Seleção removida.');break;
+ case 'set-me':state.me=d.id;state.a=d.id;state.relation=false;if(!isReal())writeLocal('melo.me',d.id);render();toast('Pessoa de referência definida.');break;
+ case 'person-relation':navTo('relation',{a:state.me||defaultA(),b:d.id,relation:true});break;
+ case 'find-relation':state.relation=true;render();break;
+ case 'swap-relation':[state.a,state.b]=[state.b,state.a];render();break;
+ case 'memory':{const m=memories.find(x=>x.id===d.id);dialog(m.title,'<img src="'+m.image+'" alt="Fotografia fictícia de família"><p><span class="tag">'+esc(m.kind)+'</span></p><p class="sub">'+esc(m.year)+'</p><p>'+esc(m.description)+'</p>');break}
+ case 'answer':if(state.answers.length===state.quizIndex){state.answers.push(Number(d.i));render()}break;
+ case 'next-quiz':if(state.answers.length<=state.quizIndex)break;if(state.quizIndex===questions.length-1){state.quizDone=true;state.quizBest=Math.max(state.quizBest,state.answers.filter((a,i)=>a===questions[i].correct).length);if(!isReal())writeLocal('melo.best',state.quizBest)}else state.quizIndex++;render();break;
+ case 'restart-quiz':state.quizIndex=0;state.answers=[];state.quizDone=false;render();break;
+ case 'data-source':sourceDialog();break;
+ case 'import-file':importFile();break;
+ case 'connect-webtrees':connectWebtrees();break;
+ case 'apply-import':applyImport();break;
+ case 'clear-source':restoreDemo();break;
+ case 'install':install();break;
+ case 'close':closeDialog();break;
+}});
+document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}});
+document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
+document.addEventListener('submit',e=>{if(e.target.id==='global-search'){e.preventDefault();navTo('people',{query:document.querySelector('#global-q').value,gen:0})}});
+document.querySelector('#dialog')?.addEventListener('close',()=>{pendingImport=null;document.querySelector('#dialog').innerHTML=''});
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
+window.addEventListener('appinstalled',()=>toast('Aplicativo instalado.'));
+window.addEventListener('hashchange',()=>{const [page,id]=location.hash.slice(1).split('/');if(page==='profile'&&isReal()&&!id&&get(state.personId)){state.page='profile'}else if(page==='profile'&&get(id)){state.page='profile';state.personId=id}else if(['home','tree','people','relation','memories','quiz','more'].includes(page))state.page=page;else state.page='home';render()});
+async function init(){[people,memories,questions]=await Promise.all([Genealogy.listPeople(),Genealogy.listMemories(),Genealogy.listQuiz()]);if(!get(state.me))state.me=null;const [page,id]=location.hash.slice(1).split('/');if(page==='profile'&&isReal()&&!id&&get(state.personId)){state.page='profile'}else if(page==='profile'&&get(id)){state.page='profile';state.personId=id}else if(['home','tree','people','relation','memories','quiz','more'].includes(page))state.page=page;render();if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(console.warn)}
+init();

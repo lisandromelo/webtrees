@@ -105,9 +105,12 @@ export function initializeCensusAssistantPage (root) {
       event.preventDefault();
 
       form.querySelectorAll('.census-selector').forEach((selector) => {
-        if (selector instanceof HTMLElement) {
-          selector.hidden = true;
+        if (!(selector instanceof HTMLSelectElement)) {
+          return;
         }
+
+        const control = selector.tomselect?.wrapper ?? selector;
+        control.hidden = true;
       });
 
       assistantLink.hidden = true;

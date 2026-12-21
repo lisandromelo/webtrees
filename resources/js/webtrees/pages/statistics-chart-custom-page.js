@@ -62,7 +62,13 @@ export function initializeStatisticsChartCustomPage (root) {
 
     const updateDatePeriodsControl = () => {
       const selected = requireElement(form, 'input[name="z-as"]:checked', HTMLInputElement, 'statistics selected z-axis radio');
-      zAxisBoundaries.disabled = selected.value !== Z_AXIS.TIME;
+      const disabled = selected.value !== Z_AXIS.TIME;
+
+      if (typeof window.webtrees?.setSelectDisabled === 'function') {
+        window.webtrees.setSelectDisabled(zAxisBoundaries, disabled);
+      } else {
+        zAxisBoundaries.disabled = disabled;
+      }
     };
 
     const setMapMode = (showMap, showChartType) => {

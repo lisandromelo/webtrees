@@ -39,7 +39,7 @@ import {
 import { load } from './webtrees/html-loader';
 import { buildNameFromParts, detectScript } from './webtrees/name-builder';
 import { calendarWidget, calDateClicked, calLocalize, calUpdateCalendar, reformatDate } from './webtrees/calendar-widget';
-import { initializeTomSelect, resetTomSelect } from './webtrees/tom-select';
+import { initializeTomSelect, resetTomSelect, setSelectDisabled, setSelectValue } from './webtrees/tom-select';
 import { createRecordModalSubmit, initializeIFSRO } from './webtrees/record-modal';
 
 // Runtime contract: this bundle augments a shared global object so existing
@@ -88,6 +88,8 @@ const webtrees = getWebtreesGlobal(window);
 
   webtrees.initializeTomSelect = initializeTomSelect;
   webtrees.resetTomSelect = resetTomSelect;
+  webtrees.setSelectDisabled = setSelectDisabled;
+  webtrees.setSelectValue = setSelectValue;
 
   // --- Global API: record modals ---
 

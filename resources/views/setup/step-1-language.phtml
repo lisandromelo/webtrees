@@ -42,7 +42,7 @@ use Illuminate\Support\Collection;
             <?= I18N::translate('Language') ?>
         </label>
         <div class="col-sm-9">
-            <select class="form-select" id="lang" name="lang">
+            <select class="form-select tom-select" id="lang" name="lang" required="required">
                 <?php foreach (I18N::allLanguages() as $language_tag => $endonym) : ?>
                     <option value="<?= $language_tag ?>" <?= $lang === $language_tag ? 'selected' : '' ?>>
                         <?= $endonym ?>

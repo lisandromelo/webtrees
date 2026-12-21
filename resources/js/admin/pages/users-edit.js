@@ -40,7 +40,12 @@ export function initializeUsersEditPage () {
     }
 
     alert(immediateFamilyMessage);
-    target.value = '0';
+
+    if (typeof window.webtrees?.setSelectValue === 'function') {
+      window.webtrees.setSelectValue(target, '0');
+    } else {
+      target.value = '0';
+    }
   });
 }
 

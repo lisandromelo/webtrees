@@ -16,7 +16,7 @@ use Illuminate\Support\Collection;
 <div class="input-group mb-3">
     <span class="input-group-text" dir="ltr">iCalendar</span>
 
-    <select class="custom-select" id="share-anniversary-select" aria-label=" <?= I18N::translate('Anniversary') ?>" name="fact_id">
+    <select class="form-select tom-select" id="share-anniversary-select" aria-label=" <?= I18N::translate('Anniversary') ?>" name="fact_id" required="required">
         <?php foreach ($facts as $url => $label) : ?>
             <option value="<?= e($url) ?>"><?= $label ?></option>
         <?php endforeach ?>

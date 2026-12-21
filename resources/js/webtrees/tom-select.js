@@ -19,12 +19,23 @@ import { i18n } from './i18n';
 /**
  * Initialize a tom-select input
  * @param {Element} element
- * @returns {TomSelect}
+ * @returns {TomSelect|null}
  */
 export function initializeTomSelect(element) {
+  if (!(element instanceof HTMLSelectElement)) {
+    return null;
+  }
+
   if (element.tomselect) {
     return element.tomselect;
   }
+
+  // Keep native list boxes; Tom Select is for dropdowns.
+  if (!element.multiple && element.size > 1) {
+    return null;
+  }
+
+  element.classList.add('tom-select');
 
   if (element.dataset.wtUrl) {
     let options = {
@@ -51,7 +62,7 @@ export function initializeTomSelect(element) {
       },
     };
 
-    if (!element.required) {
+    if (!element.required && selectHasEmptyOption(element)) {
       options.plugins.push('clear_button');
     }
 
@@ -62,11 +73,54 @@ export function initializeTomSelect(element) {
     return new TomSelect(element, { plugins: ['caret_position', 'remove_button'] });
   }
 
-  if (!element.required) {
+  if (!element.required && selectHasEmptyOption(element)) {
     return new TomSelect(element, { plugins: ['clear_button'] });
   }
 
   return new TomSelect(element, { });
+}
+
+/**
+ * @param {HTMLSelectElement} element
+ * @returns {boolean}
+ */
+function selectHasEmptyOption(element) {
+  return Array.from(element.options).some((option) => option.value === '');
+}
+
+/**
+ * Keep a Tom Select control aligned with a programmatic value change.
+ *
+ * @param {HTMLSelectElement} element
+ * @param {string} value
+ */
+export function setSelectValue(element, value) {
+  if (element.tomselect) {
+    element.tomselect.setValue(value, true);
+    return;
+  }
+
+  element.value = value;
+}
+
+/**
+ * Enable or disable a select, including its Tom Select wrapper.
+ *
+ * @param {HTMLSelectElement} element
+ * @param {boolean} disabled
+ */
+export function setSelectDisabled(element, disabled) {
+  element.disabled = disabled;
+
+  if (!element.tomselect) {
+    return;
+  }
+
+  if (disabled) {
+    element.tomselect.disable();
+  } else {
+    element.tomselect.enable();
+  }
 }
 
 /**

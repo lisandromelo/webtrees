@@ -57,7 +57,7 @@ foreach ($links as $link) {
                 <?php else : ?>
                     <div class="col-12 col-lg-6">
                         <label class="form-label" for="fvl-tree">Árvore genealógica</label>
-                        <select class="form-select" id="fvl-tree" name="tree_id" required>
+                        <select class="form-select tom-select" id="fvl-tree" name="tree_id" required>
                             <?php foreach ($trees as $option) : ?>
                                 <option value="<?= (int) $option->id() ?>" data-search-url="<?= e($search_urls[$option->id()]) ?>" <?= $tree instanceof Tree && $tree->id() === $option->id() ? 'selected' : '' ?>>
                                     <?= e($option->title()) ?>
@@ -82,7 +82,7 @@ foreach ($links as $link) {
                             'tree'       => $tree,
                         ]) ?>
                     <?php else : ?>
-                        <select class="form-select" id="default_xref" name="default_xref" disabled>
+                        <select class="form-select tom-select" id="default_xref" name="default_xref" disabled>
                             <option value=""></option>
                         </select>
                     <?php endif ?>

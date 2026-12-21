@@ -79,6 +79,12 @@ function initializeTables() {
 
         const dataTable = new DataTable(element);
 
+        element.closest('.dt-container')?.querySelectorAll('select').forEach((select) => {
+            if (select instanceof HTMLSelectElement && typeof window.webtrees?.initializeTomSelect === 'function') {
+                window.webtrees.initializeTomSelect(select);
+            }
+        });
+
         if (element.classList.contains('wt-table-individual') || element.classList.contains('wt-table-family')) {
             if (toolbar !== null && toolbar.classList.contains('wt-table-filters')) {
                 initializeFilterButtons(toolbar, dataTable);

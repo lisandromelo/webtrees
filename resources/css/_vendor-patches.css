@@ -51,6 +51,20 @@ i.fa-solid {
     flex: 1 1;
 }
 
+/* Tom Select replaces the native control; keep it filling Bootstrap input groups. */
+.input-group > .ts-wrapper {
+    flex: 1 1 auto;
+    width: 1%;
+}
+
+/* DataTables page-length menus stay compact beside the "Display" label. */
+.dt-length .ts-wrapper {
+    display: inline-block;
+    min-width: 5.5rem;
+    width: auto;
+    vertical-align: middle;
+}
+
 /* Bootstrap carousel icons should mirror on RTL  pages */
 /* rtl:ignore */
 [dir=rtl] .carousel-control-next-icon,

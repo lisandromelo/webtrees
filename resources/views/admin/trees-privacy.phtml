@@ -194,7 +194,7 @@ use Fisharebest\Webtrees\Tree;
     <script id="new-resn-template" type="text/html">
         <tr>
             <td class="w-50">
-                <select class="form-select record-type-selector mb-3">
+                <select class="form-select tom-select record-type-selector mb-3" required="required">
                     <option value="all"><?= I18N::translate('All records') ?></option>
                     <option value="individual"><?= I18N::translate('Individual') ?></option>
                     <option value="family"><?= I18N::translate('Family') ?></option>
@@ -206,7 +206,7 @@ use Fisharebest\Webtrees\Tree;
 
                 <div class="select-record select-all">
                     <div class="d-none">
-                        <select name="xref[]">
+                        <select class="tom-select" name="xref[]">
                             <option selected="selected"></option>
                         </select>
                     </div>

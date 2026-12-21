@@ -15,7 +15,7 @@ declare(strict_types=1);
 ?>
 
 <select
-    class="form-select <?= $class ?? '' ?>"
+    class="form-select tom-select <?= $class ?? '' ?>"
     name="<?= e($name) ?>"
     id="<?= e($id ?? $name) ?>"
     <?= is_array($selected) ? 'multiple="multiple"' : '' ?>

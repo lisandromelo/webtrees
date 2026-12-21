@@ -15,9 +15,10 @@ use Fisharebest\Webtrees\I18N;
 ?>
 
 <select
-    class="form-select <?= $class ?? '' ?>"
+    class="form-select tom-select <?= $class ?? '' ?>"
     name="<?= e($name) ?>"
     id="<?= e($id ?? $name) ?>"
+    required="required"
 >
     <?php foreach ($options as $n) : ?>
         <option value="<?= $n ?>" <?= $n === $selected ?  'selected' : '' ?>>

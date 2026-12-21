@@ -152,13 +152,19 @@ export function initializeWebtreesPage() {
     initializeTimelineChartPage(root);
     initializeToggleTargetControls(root);
 
-    // TomSelect
-    root.querySelectorAll('.tom-select').forEach(element => window.webtrees.initializeTomSelect(element));
+    // Convert every dropdown, including widgets that omit the tom-select class.
+    root.querySelectorAll('select')
+      .forEach(element => window.webtrees.initializeTomSelect(element));
 
     // If we clear the select (using the "X" button), we need an empty value
     // (rather than no value at all) for (non-multiple) selects with name="array[]"
-    root.querySelectorAll('select.tom-select:not([multiple])')
+    root.querySelectorAll('select:not([multiple])')
       .forEach(function (element) {
+        if (!element.tomselect || element.dataset.wtTomSelectClear === '1') {
+          return;
+        }
+
+        element.dataset.wtTomSelectClear = '1';
         element.addEventListener('clear', function () {
           window.webtrees.resetTomSelect(element.tomselect, '', '');
         });

@@ -14,7 +14,7 @@
  */
 
 import { httpPost } from './http';
-import { resetTomSelect } from './tom-select';
+import { resetTomSelect, setSelectDisabled } from './tom-select';
 
 /**
  * Toggle the visibility/status of INDI/FAM/SOUR/REPO/OBJE selectors
@@ -30,15 +30,13 @@ export function initializeIFSRO(select, container) {
 
     // Enable only the selected selector (so that disabled ones do not get submitted).
     container.querySelectorAll('.select-record select').forEach(element => {
-      element.disabled = true;
-      if (element.matches('.tom-select')) {
-        element.tomselect.disable();
+      if (element instanceof HTMLSelectElement) {
+        setSelectDisabled(element, true);
       }
     });
     container.querySelectorAll('.select-' + select.value + ' select').forEach(element => {
-      element.disabled = false;
-      if (element.matches('.tom-select')) {
-        element.tomselect.enable();
+      if (element instanceof HTMLSelectElement) {
+        setSelectDisabled(element, false);
       }
     });
   });

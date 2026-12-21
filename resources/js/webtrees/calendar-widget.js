@@ -109,7 +109,7 @@ export function calLocalize(jan, feb, mar, apr, may, jun, jul, aug, sep, oct, no
 function calGenerateSelectorContent(dateFieldId, dateDivId, date) {
   let i, j;
   let content = '<table border="1"><tr>';
-  content += '<td><select class="form-select" id="' + dateFieldId + '_daySelect" data-wt-calendar-update="1">';
+  content += '<td><select class="form-select tom-select" id="' + dateFieldId + '_daySelect" data-wt-calendar-update="1" required="required">';
   for (i = 1; i < 32; i++) {
     content += '<option value="' + i + '"';
     if (date.getDate() === i) {
@@ -118,7 +118,7 @@ function calGenerateSelectorContent(dateFieldId, dateDivId, date) {
     content += '>' + i + '</option>';
   }
   content += '</select></td>';
-  content += '<td><select class="form-select" id="' + dateFieldId + '_monSelect" data-wt-calendar-update="1">';
+  content += '<td><select class="form-select tom-select" id="' + dateFieldId + '_monSelect" data-wt-calendar-update="1" required="required">';
   for (i = 1; i < 13; i++) {
     content += '<option value="' + i + '"';
     if (date.getMonth() + 1 === i) {
@@ -193,6 +193,32 @@ function calSetDateField(dateFieldId, year, month, day) {
 }
 
 /**
+ * @param {ParentNode} container
+ */
+function destroyCalendarSelects(container) {
+  container.querySelectorAll('select').forEach((element) => {
+    if (element instanceof HTMLSelectElement && element.tomselect) {
+      element.tomselect.destroy();
+    }
+  });
+}
+
+/**
+ * @param {ParentNode} container
+ */
+function initializeCalendarSelects(container) {
+  if (typeof window.webtrees?.initializeTomSelect !== 'function') {
+    return;
+  }
+
+  container.querySelectorAll('select').forEach((element) => {
+    if (element instanceof HTMLSelectElement) {
+      window.webtrees.initializeTomSelect(element);
+    }
+  });
+}
+
+/**
  * @param {Element} container
  * @param {string} dateFieldId
  * @param {string} dateDivId
@@ -205,6 +231,8 @@ function bindCalendarUpdateHandlers(container, dateFieldId, dateDivId) {
       });
     }
   });
+
+  initializeCalendarSelects(container);
 
   container.querySelectorAll('[data-wt-calendar-date]').forEach((element) => {
     if (!(element instanceof HTMLAnchorElement)) {
@@ -258,6 +286,7 @@ export function calendarWidget(dateDivId, dateFieldId) {
     date = new Date();
   }
 
+  destroyCalendarSelects(dateDiv);
   dateDiv.innerHTML = calGenerateSelectorContent(dateFieldId, dateDivId, date);
   bindCalendarUpdateHandlers(dateDiv, dateFieldId, dateDivId);
   if (dateDiv.style.visibility === 'hidden') {
@@ -302,6 +331,7 @@ export function calUpdateCalendar(dateFieldId, dateDivId) {
     alert('no dateDiv ' + dateDivId);
     return false;
   }
+  destroyCalendarSelects(dateDiv);
   dateDiv.innerHTML = calGenerateSelectorContent(dateFieldId, dateDivId, date);
   bindCalendarUpdateHandlers(dateDiv, dateFieldId, dateDivId);
 

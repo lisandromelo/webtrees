@@ -115,7 +115,7 @@ export function initializeTreesPrivacyPage () {
       throw new Error('Missing webtrees.initializeTomSelect().');
     }
 
-    row.querySelectorAll('select.tom-select').forEach((element) => {
+    row.querySelectorAll('select').forEach((element) => {
       if (element instanceof HTMLSelectElement) {
         window.webtrees.initializeTomSelect(element);
       }
