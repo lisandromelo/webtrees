@@ -49,7 +49,7 @@ const Gedcom = (() => {
       const death=eventYear('DEAT');
       const deceased=r.lines.some((l,i)=>l.level===1&&l.tag==='DEAT'&&!privateFact(r.lines,i)&&(l.value==='Y'||r.lines[i+1]?.level>1));
       // Minimize disclosure: years of people not explicitly marked deceased are not projected.
-      const p={id:'g'+(persons.length+1),name,gender:r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='F'?'F':r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='M'?'M':'U',birth:deceased?eventYear('BIRT'):null,death:deceased?death:null,deceased,parents:[],spouses:[],gen:1};
+      const p={id:'g'+(persons.length+1),name,gender:r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='F'?'F':r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='M'?'M':'U',birth:deceased?eventYear('BIRT'):null,death:deceased?death:null,deceased,parents:[],spouses:[],familyUnits:[],gen:1};
       map.set(r.xref,p);persons.push(p);
     }
     if(!persons.length)throw Error('Nenhuma pessoa visível encontrada. Confira as opções de privacidade da exportação.');
@@ -59,7 +59,15 @@ const Gedcom = (() => {
       const links=tag=>r.lines.filter((l,i)=>l.level===1&&l.tag===tag&&!privateFact(r.lines,i)).map(l=>map.get(l.value.match(/^@([^@]+)@$/)?.[1])).filter(Boolean);
       const parents=unique([...links('HUSB'),...links('WIFE')]);const kids=unique(links('CHIL'));
       if(parents.length||kids.length)families++;
-      for(const p of parents)for(const other of parents)if(p!==other)p.spouses.push(other.id);
+      for(const p of parents){
+        const partners=parents.filter(other=>other!==p).map(other=>other.id);
+        p.spouses.push(...partners);
+        // Preserve the original visible family record. Flattened parent lists
+        // cannot describe separate unions, particularly when a person appears
+        // in more than one family.
+        const familyChildren=kids.filter(k=>k!==p).map(k=>k.id);
+        if(partners.length||familyChildren.length)p.familyUnits.push({partners,children:familyChildren});
+      }
       for(const k of kids)for(const p of parents)if(k!==p)k.parents.push(p.id);
     }
     for(const p of persons){p.parents=unique(p.parents);p.spouses=unique(p.spouses)}
@@ -89,7 +97,7 @@ const Gedcom = (() => {
       const min=Math.min(...levels.values());if(min<1)for(const [id,g] of levels)levels.set(id,g-min+1);
     }
     const wanted=mode==='all'?new Set(byId.keys()):new Set(levels.keys());
-    const people=data.persons.filter(p=>wanted.has(p.id)).map(p=>({...p,gen:levels.get(p.id)??null,parents:p.parents.filter(x=>wanted.has(x)),spouses:p.spouses.filter(x=>wanted.has(x))}));
+    const people=data.persons.filter(p=>wanted.has(p.id)).map(p=>({...p,gen:levels.get(p.id)??null,parents:p.parents.filter(x=>wanted.has(x)),spouses:p.spouses.filter(x=>wanted.has(x)),familyUnits:p.familyUnits?.map(f=>({partners:f.partners.filter(x=>wanted.has(x)),children:f.children.filter(x=>wanted.has(x))})).filter(f=>f.partners.length||f.children.length)}));
     return {people,root,mode,excluded:data.excluded};
   }
   function coupleScope(data){
