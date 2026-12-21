@@ -9,6 +9,7 @@ const nav=[['home','home','Início'],['tree','tree','Árvore'],['people','people
 const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',treeMode:'desc',zoom:1,query:'',gen:0,group:'generation',a:null,b:null,relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)};
 let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
+let entryStep=null,entryError="";
 const isReal=()=>!!realSource;
 const spouses=p=>p?.spouses??(p?.spouse?[p.spouse]:[]);
 const genKey=p=>p.gen??-999;
@@ -35,6 +36,7 @@ function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t
 function dialog(title,body){const d=document.querySelector('#dialog');d.setAttribute('aria-labelledby','dialog-title');d.innerHTML='<div class="dialog-head"><h2 id="dialog-title">'+esc(title)+'</h2><button class="icon-button" aria-label="Fechar" data-action="close">'+icon('close')+'</button></div>'+body;if(!d.open)d.showModal()}
 function closeDialog(){pendingImport=null;const d=document.querySelector('#dialog');if(d.open)d.close();d.innerHTML=''}
 function render(){
+ if(entryStep){renderEntry();return}
  const me=get(state.me), active=state.page;
  document.querySelector('#app').innerHTML='<aside class="sidebar"><div class="brand">'+logo()+'<div><strong>Família Melo</strong><small>Nossas raízes</small></div></div><nav class="nav" aria-label="Navegação principal">'+nav.map(n=>navBtn(n)).join('')+'</nav><div class="side-bottom"><button class="nav-item" data-action="install">'+icon('download')+' Instalar aplicativo</button><button class="nav-item" data-action="data-source">'+icon('book')+' Fonte genealógica</button><div class="side-note">'+(isReal()?'Dados de sessão · somente leitura':'Versão demonstrativa · dados fictícios')+'</div></div></aside><div class="layout"><header class="header"><button class="mobile-brand" data-action="nav" data-page="home">'+logo()+'<span>Família Melo</span></button><form class="header-search" id="global-search">'+icon('search')+'<label class="sr-only" for="global-q">Buscar um familiar</label><input id="global-q" placeholder="Buscar um familiar..." autocomplete="off"></form><div class="top-actions"><button class="icon-button mobile-extra" data-action="search" aria-label="Buscar">'+icon('search')+'</button><button class="me-button" data-action="identify" aria-label="Escolher minha pessoa de referência">'+avatar(me)+'<span class="me-name">'+(me?esc(first(me)):'Minha identidade')+'<small>'+(me?'Pessoa de referência':'Identifique-se na árvore')+'</small></span>'+icon('chevron')+'</button></div></header><main class="page" id="main"><div class="demo">'+icon('info')+'<span>'+(isReal()?(realSource.mode==='couple'?'webtrees conectado':'GEDCOM do webtrees')+' · '+people.length+' pessoas · somente nesta sessão':'Versão de demonstração — dados e fotografia fictícios')+'</span><button class="source-link" data-action="data-source">'+(isReal()?'Gerenciar dados':window.MELO_WEBTREES_ENDPOINT?'Conectar ao webtrees':'Importar GEDCOM')+'</button></div>'+({home:homeView,tree:treeView,people:peopleView,profile:profileView,relation:relationView,memories:memoriesView,quiz:quizView,more:moreView}[active]||homeView)()+'</main></div><nav class="bottom-nav" aria-label="Navegação móvel">'+nav.slice(0,4).map(n=>navBtn(n,true)).join('')+'<button class="'+(['more','memories','quiz'].includes(active)?'active':'')+'" data-action="nav" data-page="more">'+icon('menu')+'<span>Mais</span></button></nav>';
  if(state.page==='tree')requestAnimationFrame(()=>centerTree());
@@ -131,21 +133,36 @@ function showImportOptions(data){
    const sorted=[...data.persons].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
    dialog('Selecionar ramo familiar','<div class="source-summary"><strong>'+data.persons.length+' pessoas visíveis</strong><p>'+data.families+' famílias com vínculos visíveis'+(data.excluded?' · '+data.excluded+' registros omitidos':'')+'</p></div><p class="sub">Escolha o antepassado que será a referência da árvore. Nenhuma pessoa é associada automaticamente à sua identidade.</p><label class="field-label" for="import-root">Pessoa de referência</label><select id="import-root" class="select"><option value="">Selecione o antepassado...</option>'+sorted.map(p=>'<option value="'+p.id+'">'+esc(p.name)+(p.birth?' · '+p.birth:'')+' · '+esc(p.id)+'</option>').join('')+'</select><label class="field-label" for="import-scope">Abrangência</label><select id="import-scope" class="select"><option value="desc">Descendentes e seus cônjuges</option><option value="all">Todas as pessoas visíveis na exportação</option></select><div class="stack" style="margin-top:15px">'+btn('Carregar árvore','apply-import','','btn','tree')+btn('Escolher outro arquivo','data-source','','btn secondary')+'</div><p id="import-status" class="sub" role="status"></p>');
 }
+async function loadWebtrees(){
+ const url=new URL(window.MELO_WEBTREES_ENDPOINT,location.href);
+ if(url.origin!==location.origin||url.username||url.password)throw Error('A conexão precisa estar hospedada no mesmo endereço do webtrees.');
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+ try{
+  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,headers:{Accept:'text/x-gedcom'}});
+  if(response.status===422)throw Error('Não foi possível localizar o casal de referência. Confira a configuração no webtrees.');
+  if(response.status===403||response.status===401)throw Error('Acesso restrito. Entre no webtrees como gestor da árvore.');
+  if(!response.ok||!response.headers.get('Content-Type')?.includes('text/x-gedcom'))throw Error('A rota de leitura ainda não está disponível. Confira também se sua sessão do webtrees está ativa.');
+  return Gedcom.coupleScope(Gedcom.parse(Gedcom.decode(await response.arrayBuffer())));
+ }catch(e){
+  if(e.name==='AbortError')throw Error('O webtrees demorou para responder. Tente novamente.');
+  if(e instanceof TypeError)throw Error('Não foi possível consultar o webtrees. Verifique sua conexão e se você está conectado como gestor.');
+  throw e;
+ }finally{clearTimeout(timeout)}
+}
 async function connectWebtrees(){
  const status=document.querySelector('#import-status');
+ if(!status)return;
+ status.textContent='Consultando o webtrees com a sessão atual...';
  try{
-  const url=new URL(window.MELO_WEBTREES_ENDPOINT,location.href);
-  if(url.origin!==location.origin||url.username||url.password)throw Error('A conexão precisa estar hospedada no mesmo endereço do webtrees.');
-  status.textContent='Consultando o webtrees com a sessão atual...';
-  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'text/x-gedcom'}});
-  if(response.status===422)throw Error('Não foi possível localizar o casal de referência. Confira os XREFs ou nomes configurados no webtrees.');
-  if(response.status===403||response.status===401)throw Error('Acesso restrito. Entre no webtrees como gestor da árvore.');
-  if(!response.ok||!response.headers.get('Content-Type')?.includes('text/x-gedcom'))throw Error('A rota de leitura ainda não está disponível.');
-  const data=Gedcom.parse(Gedcom.decode(await response.arrayBuffer()));
+  const result=await loadWebtrees();
   if(!document.querySelector('#dialog').open || document.querySelector('#import-status')!==status)return;
-  const result=Gedcom.coupleScope(data);
   activateReal(result);
- }catch(e){if(status)status.textContent=e.message||'Não foi possível consultar o webtrees.'}
+ }catch(e){if(document.querySelector('#import-status')===status)status.textContent=e.message||'Não foi possível consultar o webtrees.'}
+}
+async function connectAtEntry(){
+ entryStep='loading';entryError='';render();
+ try{activateReal(await loadWebtrees())}
+ catch(e){entryError=e.message||'Não foi possível consultar o webtrees.';entryStep='error';render();focusEntryHeading()}
 }
 function applyImport(){
  if(!pendingImport)return;
@@ -160,7 +177,7 @@ function activateReal(result){
    realSource={root:result.root,roots:result.roots,mode:result.mode};people=result.people;memories=[];questions=realQuiz(people);
    pendingImport=null;
    Object.assign(state,{personId:result.root,treeId:result.root,treeMode:'desc',zoom:1,me:null,a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:0});
-   navTo('home');identify(true);
+   state.page='home';closeDialog();openIdentityEntry();
 }
 function restoreDemo(){
  pendingImport=null;realSource=null;people=demoData.persons;memories=demoData.memories;questions=demoData.quiz;
@@ -187,16 +204,42 @@ function updateIdentityChoice(){
  document.querySelector('#identity-selection').textContent=p?'Selecionado: '+p.name:'Selecione seu perfil para confirmar.';
  document.querySelectorAll('.identity-option').forEach(b=>{const selected=b.dataset.id===identityChoice;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
 }
-function identify(initial=false,demoExplicit=false){
- // In the connected installation the demo is never mistaken for the real tree.
+function identityFields(entry=false){
+ return '<label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+identityResults('')+'</div><div class="identity-selection" id="identity-selection" role="status"></div><div class="stack identity-actions">'+btn(entry?'Confirmar e entrar':'Confirmar identidade','confirm-identity','id="identity-confirm" disabled','btn','check')+btn(entry?'Continuar sem me identificar':state.me?'Cancelar':'Continuar sem me identificar',entry?'skip-entry':'close','','btn secondary')+(!entry&&state.me?btn('Remover associação','clear-identity','','btn secondary'):'')+'</div><p class="sub identity-note">'+(isReal()?'A identificação vale apenas nesta sessão. Ela não altera o seu cadastro nem suas permissões no webtrees.':'Você está usando dados fictícios. Uma seleção confirmada nesta demonstração fica somente neste dispositivo.')+'</p>';
+}
+function renderEntry(){
+ const intro='<div class="entry-brand">'+logo()+'<span>Família Melo<small>Nossas raízes</small></span></div>';
+ let content;
+ if(entryStep==='loading'){
+  content='<div class="entry-status" role="status">'+icon('tree')+'<h1 id="entry-heading" tabindex="-1">Bem-vindo à família!</h1><p>Carregando a árvore genealógica para você encontrar seu perfil...</p><span class="entry-spinner" aria-hidden="true"></span></div>';
+ }else if(entryStep==='error'){
+  content='<div class="entry-status">'+icon('info')+'<h1 id="entry-heading" tabindex="-1">Não foi possível carregar a árvore</h1><p role="alert">'+esc(entryError)+'</p><div class="stack">'+btn('Tentar novamente','retry-entry','','btn','refresh')+btn('Explorar a demonstração','demo-entry','','btn secondary')+'</div></div>';
+ }else{
+  content='<div class="entry-intro"><span class="entry-person">'+icon('user')+'</span><h1 id="entry-heading" tabindex="-1">Quem é você na árvore?</h1><p>'+(isReal()?'Encontre seu perfil na família para descobrir como você é parente dos demais familiares.':'Escolha um perfil fictício para experimentar os parentescos personalizados.')+'</p></div>'+identityFields(true);
+ }
+ document.querySelector('#app').innerHTML='<main class="entry-shell" aria-labelledby="entry-heading"><section class="entry-card">'+intro+content+'</section></main>';
+ if(entryStep==='identity')updateIdentityChoice();
+}
+function focusEntryHeading(){
+ document.querySelector('#entry-heading')?.focus({preventScroll:true});
+}
+function openIdentityEntry(){
+ identityChoice=get(state.me)?.id??null;
+ entryStep='identity';render();window.scrollTo({top:0,behavior:'instant'});focusEntryHeading();
+}
+function finishEntry(skip=false){
+ if(skip){state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null)}
+ entryStep=null;identityChoice=null;navTo('home');
+}
+function identify(demoExplicit=false){
+ // After entering the app, the user can still change the association from the header.
  if(!demoExplicit&&!isReal()&&window.MELO_WEBTREES_ENDPOINT){
   dialog('Quem é você na árvore?','<p>Conecte-se à árvore da Família Melo para encontrar seu nome e descobrir seus parentescos.</p><div class="stack" style="margin-top:14px">'+btn('Conectar ao webtrees','data-source','','btn','tree')+btn('Experimentar com dados fictícios','identify-demo','','btn secondary')+btn('Continuar sem me identificar','close','','btn secondary')+'</div>');
   return;
  }
  identityChoice=get(state.me)?.id??null;
- dialog('Quem é você na árvore?','<p>'+(isReal()?'Encontre seu nome e selecione o perfil correspondente para personalizar seus parentescos.':'Encontre um perfil de exemplo para experimentar os parentescos personalizados. Os nomes são fictícios.')+'</p><label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+identityResults('')+'</div><div class="identity-selection" id="identity-selection" role="status"></div><div class="stack" style="margin-top:12px">'+btn('Confirmar identidade','confirm-identity','id="identity-confirm" disabled')+btn(state.me?'Cancelar':'Continuar sem me identificar','close','','btn secondary')+(state.me?btn('Remover associação','clear-identity','','btn secondary'):'')+'</div><p class="sub">'+(isReal()?'Esta associação vale apenas nesta sessão e não altera seu cadastro nem as permissões no webtrees.':'A escolha ficará salva somente neste dispositivo.')+'</p>');
+ dialog('Quem é você na árvore?','<p>'+(isReal()?'Encontre seu nome e selecione o perfil correspondente para personalizar seus parentescos.':'Encontre um perfil de exemplo para experimentar os parentescos personalizados. Os nomes são fictícios.')+'</p>'+identityFields());
  updateIdentityChoice();
- // Focus the heading on entry to avoid opening the mobile keyboard until the user searches.
  document.querySelector('#dialog .dialog-head h2')?.setAttribute('tabindex','-1');
  document.querySelector('#dialog .dialog-head h2')?.focus({preventScroll:true});
 }
@@ -219,9 +262,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'zoom':state.zoom=Math.min(1.65,Math.max(.4,state.zoom+Number(d.delta)));render();break;
  case 'reset-zoom':state.zoom=1;render();break;
  case 'identify':identify();break;
- case 'identify-demo':identify(false,true);break;
+ case 'identify-demo':identify(true);break;
+ case 'retry-entry':if(entryStep==='error')connectAtEntry();break;
+ case 'demo-entry':if(entryStep==='error')openIdentityEntry();break;
+ case 'skip-entry':if(entryStep==='identity')finishEntry(true);break;
  case 'choose-identity':if(get(d.id)){identityChoice=d.id;updateIdentityChoice()}break;
- case 'confirm-identity':{if(!setIdentity(identityChoice)){toast('Escolha uma pessoa.');break}closeDialog();render();toast('Sua pessoa de referência foi definida.');break}
+ case 'confirm-identity':{if(!setIdentity(identityChoice)){toast('Escolha uma pessoa.');break}if(entryStep==='identity')finishEntry();else{closeDialog();render()}toast('Sua pessoa de referência foi definida.');break}
  case 'clear-identity':state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null);closeDialog();render();toast('Seleção removida.');break;
  case 'set-me':if(setIdentity(d.id)){render();toast('Sua pessoa de referência foi definida.')}break;
  case 'person-relation':navTo('relation',{a:state.me||defaultA(),b:d.id,relation:true});break;
@@ -242,9 +288,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
 document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){identityChoice=null;document.querySelector('#identity-results').innerHTML=identityResults(e.target.value);updateIdentityChoice()}});
 document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
 document.addEventListener('submit',e=>{if(e.target.id==='global-search'){e.preventDefault();navTo('people',{query:document.querySelector('#global-q').value,gen:0})}});
-document.querySelector('#dialog')?.addEventListener('close',()=>{if(!document.querySelector('#dialog').open){pendingImport=null;identityChoice=null;document.querySelector('#dialog').innerHTML=''}});
+document.querySelector('#dialog')?.addEventListener('close',()=>{if(!document.querySelector('#dialog').open){pendingImport=null;if(!entryStep)identityChoice=null;document.querySelector('#dialog').innerHTML=''}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
 window.addEventListener('appinstalled',()=>toast('Aplicativo instalado.'));
-window.addEventListener('hashchange',()=>{const [page,id]=location.hash.slice(1).split('/');if(page==='profile'&&isReal()&&!id&&get(state.personId)){state.page='profile'}else if(page==='profile'&&get(id)){state.page='profile';state.personId=id}else if(['home','tree','people','relation','memories','quiz','more'].includes(page))state.page=page;else state.page='home';render()});
-async function init(){[people,memories,questions]=await Promise.all([Genealogy.listPeople(),Genealogy.listMemories(),Genealogy.listQuiz()]);if(!get(state.me))state.me=null;const [page,id]=location.hash.slice(1).split('/');if(page==='profile'&&isReal()&&!id&&get(state.personId)){state.page='profile'}else if(page==='profile'&&get(id)){state.page='profile';state.personId=id}else if(['home','tree','people','relation','memories','quiz','more'].includes(page))state.page=page;render();if(!get(state.me)||window.MELO_WEBTREES_ENDPOINT)identify(true);if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(console.warn)}
+window.addEventListener('hashchange',()=>{if(entryStep)return;const [page,id]=location.hash.slice(1).split('/');if(page==='profile'&&isReal()&&!id&&get(state.personId)){state.page='profile'}else if(page==='profile'&&get(id)){state.page='profile';state.personId=id}else if(['home','tree','people','relation','memories','quiz','more'].includes(page))state.page=page;else state.page='home';render()});
+async function init(){
+ entryStep='loading';render();
+ [people,memories,questions]=await Promise.all([Genealogy.listPeople(),Genealogy.listMemories(),Genealogy.listQuiz()]);
+ if(!get(state.me))state.me=null;
+ if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(console.warn);
+ if(window.MELO_WEBTREES_ENDPOINT)await connectAtEntry();
+ else openIdentityEntry();
+}
 init();
