@@ -6,7 +6,7 @@ const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerC
 const readLocal=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const writeLocal=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const nav=[['home','home','Início'],['tree','tree','Árvore'],['people','people','Pessoas'],['relation','relation','Parentesco'],['memories','photo','Memórias'],['quiz','quiz','Quiz familiar']];
-const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',treeMode:'desc',zoom:1,query:'',gen:0,group:'generation',a:null,b:null,relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)};
+const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',treeMode:'desc',treeSpouses:true,zoom:1,query:'',gen:0,group:'generation',a:null,b:null,relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)};
 let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
 let entryStep=null,entryError="";
@@ -49,14 +49,95 @@ function homeView(){
 function peopleView(){return title('Pessoas','Encontre familiares pelo nome e explore as diferentes gerações.')+'<div class="toolbar"><div class="search-box">'+icon('search')+'<input id="people-q" aria-label="Buscar pessoas" placeholder="Digite um nome..." value="'+esc(state.query)+'"></div><div class="pills">'+[0,...generations()].map(g=>'<button class="pill '+(state.gen===g?'active':'')+'" data-action="filter-gen" data-gen="'+g+'">'+(g===0?'Todas':genLabel(g))+'</button>').join('')+'</div></div><div class="pills"><button class="pill '+(state.group==='generation'?'active':'')+'" data-action="group" data-group="generation">Por geração</button><button class="pill '+(state.group==='family'?'active':'')+'" data-action="group" data-group="family">Por família</button></div><div id="people-results">'+peopleResults()+'</div>'}
 function peopleResults(){const list=people.filter(p=>(!state.gen||genKey(p)===state.gen)&&norm(p.name).includes(norm(state.query)));if(!list.length)return '<div class="empty">Nenhuma pessoa encontrada.</div>';if(state.group==='generation')return generations().map(g=>{const rows=list.filter(p=>genKey(p)===g);return rows.length?'<div class="group-label">'+genLabel(g)+' · '+rows.length+' '+(rows.length===1?'pessoa':'pessoas')+'</div><div class="people-grid">'+rows.map(personCard).join('')+'</div>':''}).join('');
  const branches=isReal()?realBranches():[['Casal de origem',['a1','a2']],['Família de Carlos e Teresa',['b1','b4','c1','c2','c7','d1','d2']],['Família de Helena e Roberto',['b2','b5','c3','c4','c8','d3','d4']],['Família de Paulo e Lúcia',['b3','b6','c5','c6']]];return branches.map(([label,ids])=>{const rows=list.filter(p=>ids.includes(p.id));return rows.length?'<div class="group-label">'+esc(label)+'</div><div class="people-grid">'+rows.map(personCard).join('')+'</div>':''}).join('')}
-function treeLayout(root,mode){
- const levels=[],edges=[],nodes=[];let leafIndex=0;
- const walk=(id,depth,anc=[])=>{if(anc.includes(id)||!get(id)||nodes.length>=1500||depth>35)return null;const n={p:get(id),depth,x:0};nodes.push(n);(levels[depth]??=[]).push(n);const next=mode==='desc'?children(id).map(p=>p.id):get(id).parents;const kids=next.map(pid=>walk(pid,depth+1,[...anc,id])).filter(Boolean);n.x=kids.length?(kids[0].x+kids.at(-1).x)/2:leafIndex++*160+69;for(const k of kids)edges.push([n,k]);return n};
- walk(root,0);const maxDepth=levels.length-1;nodes.forEach(n=>n.y=(mode==='desc'?n.depth:maxDepth-n.depth)*151+12);return {nodes,edges,width:Math.max(170,leafIndex*160-22),height:(maxDepth+1)*151-18};
+const TREE_CARD_W=138,TREE_CARD_H=114,TREE_X_STEP=160,TREE_Y_STEP=168,TREE_LIMIT=1500;
+function treeLayout(root,mode,showSpouses=true){
+ // Keep the direct lineage as the only recursively traversed branch. Partners
+ // are extra cards within that person's group, never additional branches.
+ const byId=new Map(people.map(p=>[p.id,p])),childIds=new Map();
+ for(const p of people)for(const parent of p.parents){if(!childIds.has(parent))childIds.set(parent,[]);childIds.get(parent).push(p.id)}
+ const primary=[],nodes=[],edges=[],couples=[];
+ let truncated=false,maxDepth=0;
+ const walk=(id,depth,path=[],coParents=[])=>{
+  if(path.includes(id)||!byId.has(id))return null;
+  if(primary.length>=TREE_LIMIT||depth>35){truncated=true;return null}
+  const n={p:byId.get(id),depth,x:0,y:0,partner:false,partners:[],kids:[],coParents};
+  primary.push(n);maxDepth=Math.max(maxDepth,depth);
+  const direct=mode==='desc'?(childIds.get(id)||[]):n.p.parents;
+  const next=[...new Set(direct)].filter(pid=>byId.has(pid));
+  n.kids=next.map(pid=>walk(pid,depth+1,[...path,id],mode==='asc'?next.filter(other=>other!==pid):[])).filter(Boolean);
+  return n;
+ };
+ const top=walk(root,0);
+ if(!top)return {nodes,edges,couples,width:TREE_X_STEP,height:TREE_Y_STEP,truncated,primaryCount:0};
+ nodes.push(...primary);
+ if(showSpouses)for(const n of primary){
+  // In the ancestor view, known parents of the same person are already
+  // visible as direct ancestors; don't display the same co-parent twice.
+  for(const id of [...new Set(spouses(n.p))]){
+   if(id===n.p.id||!byId.has(id)||n.coParents.includes(id))continue;
+   if(nodes.length>=TREE_LIMIT){truncated=true;break}
+   const partner={p:byId.get(id),depth:n.depth,x:0,y:0,partner:true,of:n.p.id,rootPartner:n===top};
+   n.partners.push(partner);nodes.push(partner);
+  }
+ }
+ // Allocate the full width of each subtree before positioning a person and
+ // their spouse cards, preventing overlap even with several spouses.
+ const measure=n=>{
+  n.groupWidth=(1+n.partners.length)*TREE_X_STEP;
+  const childrenWidth=n.kids.reduce((sum,k)=>sum+measure(k),0);
+  n.width=Math.max(n.groupWidth,childrenWidth);
+  n.childrenWidth=childrenWidth;
+  return n.width;
+ };
+ const place=(n,left)=>{
+  const groupStart=left+(n.width-n.groupWidth)/2;
+  n.x=groupStart+TREE_X_STEP/2;
+  n.y=(mode==='desc'?n.depth:maxDepth-n.depth)*TREE_Y_STEP+16;
+  n.partners.forEach((sp,i)=>{sp.x=n.x+(i+1)*TREE_X_STEP;sp.y=n.y;});
+  if(n.partners.length)couples.push([n,...n.partners]);
+  let childLeft=left+(n.width-n.childrenWidth)/2;
+  for(const k of n.kids){
+   place(k,childLeft);childLeft+=k.width;edges.push([n,k]);
+   // A spouse has a parent/child line only when that link is actually present
+   // in the data (important for people with more than one marriage).
+   if(mode==='desc')for(const sp of n.partners)if(k.p.parents.includes(sp.p.id))edges.push([sp,k]);
+  }
+ };
+ measure(top);place(top,0);
+ return {nodes,edges,couples,width:top.width,height:(maxDepth+1)*TREE_Y_STEP-16,truncated,primaryCount:primary.length};
 }
-function treeView(){let root=get(state.treeId)||people[0];const lay=treeLayout(root.id,state.treeMode);const z=state.zoom;const lines=lay.edges.map(([a,b])=>{const top=a.y<b.y?a:b,bottom=a.y<b.y?b:a;const my=(top.y+103+bottom.y)/2;return '<path d="M'+top.x+' '+(top.y+103)+'V'+my+'H'+bottom.x+'V'+bottom.y+'" fill="none" stroke="#a9b9a3" stroke-width="1.8"/>'}).join('');
- return title('Árvore genealógica','Selecione uma pessoa, explore os ramos e toque nos cartões para conhecer cada familiar.')+'<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select><div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div></div><div class="tree-wrap"><div class="tree-toolbar"><small>Referência: <strong>'+esc(root.name)+'</strong> · '+lay.nodes.length+' cartões'+(lay.nodes.length>=1500?' · limite de visualização':'')+'</small><div class="zoom"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small>'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom">'+icon('plus')+'</button><button class="icon-button" data-action="reset-zoom" aria-label="Recentralizar árvore">'+icon('refresh')+'</button></div></div><div class="tree-viewport" id="tree-viewport"><div style="width:'+Math.round(lay.width*z)+'px;height:'+Math.round(lay.height*z)+'px;position:relative;margin:auto"><div class="tree-stage" style="width:'+lay.width+'px;height:'+lay.height+'px;transform:scale('+z+')"><svg class="tree-lines" width="'+lay.width+'" height="'+lay.height+'" aria-hidden="true">'+lines+'</svg>'+lay.nodes.map(n=>'<button class="tree-node '+(n.p.id===root.id?'focus':'')+'" style="left:'+(n.x-69)+'px;top:'+n.y+'px" data-action="profile" data-id="'+n.p.id+'" '+(n.p.id===root.id?'id="tree-focus"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+'</strong><small>'+years(n.p)+'</small></button>').join('')+'</div></div></div><div class="tree-legend">'+icon('info')+' Deslize horizontalmente e verticalmente para explorar. Use + e − para ampliar ou reduzir.</div></div>'}
-function centerTree(){const vp=document.querySelector('#tree-viewport'),node=document.querySelector('#tree-focus');if(!vp||!node)return;const a=node.getBoundingClientRect(),b=vp.getBoundingClientRect();vp.scrollLeft+=a.left+a.width/2-b.left-b.width/2;if(state.treeMode==='asc')vp.scrollTop=vp.scrollHeight;else vp.scrollTop=0;}
+function treeView(){
+ const root=get(state.treeId)||people[0],lay=treeLayout(root.id,state.treeMode,state.treeSpouses),z=state.zoom;
+ const directLines=lay.edges.map(([a,b])=>{
+  const top=a.y<b.y?a:b,bottom=a.y<b.y?b:a,my=(top.y+TREE_CARD_H+bottom.y)/2;
+  return '<path d="M'+top.x+' '+(top.y+TREE_CARD_H)+'V'+my+'H'+bottom.x+'V'+bottom.y+'" fill="none" stroke="#a9b9a3" stroke-width="1.8"/>';
+ }).join('');
+ const spouseLines=lay.couples.map(group=>{
+  const main=group[0],last=group.at(-1);
+  if(group.length===2)return '<path class="spouse-line" d="M'+(main.x+TREE_CARD_W/2)+' '+(main.y+TREE_CARD_H/2)+'H'+(last.x-TREE_CARD_W/2)+'"/>';
+  // One bracket joins all partners to the reference, instead of implying
+  // that the other partners are married to each other.
+  const y=main.y-8;
+  return '<path class="spouse-line" d="M'+main.x+' '+main.y+'V'+y+'H'+last.x+group.slice(1).map(sp=>'M'+sp.x+' '+y+'V'+sp.y).join('')+'"/>';
+ }).join('');
+ return title('Árvore genealógica','Selecione uma pessoa, explore os ramos e toque nos cartões para conhecer cada familiar.')+
+ '<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select><div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div><label class="tree-spouses-toggle"><input type="checkbox" id="tree-spouses" '+(state.treeSpouses?'checked':'')+'> Mostrar cônjuges</label></div>'+
+ '<div class="tree-wrap"><div class="tree-toolbar"><small>Referência: <strong>'+esc(root.name)+'</strong> · '+lay.nodes.length+' cartões'+(lay.truncated?' · limite de visualização':'')+'</small><div class="zoom"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small>'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom">'+icon('plus')+'</button><button class="icon-button" data-action="reset-zoom" aria-label="Recentralizar árvore">'+icon('refresh')+'</button></div></div>'+
+ '<div class="tree-viewport" id="tree-viewport"><div style="width:'+Math.round(lay.width*z)+'px;height:'+Math.round(lay.height*z)+'px;position:relative;margin:auto"><div class="tree-stage" style="width:'+lay.width+'px;height:'+lay.height+'px;transform:scale('+z+')"><svg class="tree-lines" width="'+lay.width+'" height="'+lay.height+'" aria-hidden="true">'+directLines+spouseLines+'</svg>'+
+ lay.nodes.map(n=>'<button class="tree-node '+(n.partner?'tree-partner':n.p.id===root.id&&n.depth===0?'focus':'')+'" style="left:'+(n.x-TREE_CARD_W/2)+'px;top:'+n.y+'px" data-action="profile" data-id="'+esc(n.p.id)+'" title="'+esc(n.p.name+(n.partner?' · Cônjuge de '+(get(n.of)?.name||'') :''))+'" '+(!n.partner&&n.p.id===root.id&&n.depth===0?'id="tree-focus"':n.rootPartner?'data-root-partner="true"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+'</strong><small>'+(n.partner?'Cônjuge':years(n.p))+'</small></button>').join('')+'</div></div></div>'+
+ '<div class="tree-legend">'+icon('info')+'<span>Deslize para explorar. Use + e − para ajustar o zoom.'+(state.treeSpouses?' Os cartões com borda tracejada representam cônjuges.':'')+'</span></div></div>';
+}
+function centerTree(){
+ const vp=document.querySelector('#tree-viewport'),node=document.querySelector('#tree-focus');if(!vp||!node)return;
+ const a=node.getBoundingClientRect(),b=vp.getBoundingClientRect();
+ const partners=[...vp.querySelectorAll('[data-root-partner]')].map(el=>el.getBoundingClientRect());
+ const right=Math.max(a.right,...partners.map(r=>r.right)),left=a.left;
+ // Show the reference and spouse together when both fit. For several spouses
+ // on a narrow phone, start on the reference card rather than centering away.
+ const target=right-left<=b.width-24?(left+right)/2:left+(b.width-24)/2;
+ vp.scrollLeft+=target-b.left-b.width/2;
+ if(state.treeMode==='asc')vp.scrollTop=vp.scrollHeight;else vp.scrollTop=0;
+}
 function profileView(){const p=get(state.personId);if(!p)return title('Pessoa não encontrada');const parents=p.parents.map(get).filter(Boolean),siblings=people.filter(x=>x.id!==p.id&&p.parents.length&&p.parents.some(id=>x.parents.includes(id))),kids=children(p.id),sp=spouses(p).map(get).filter(Boolean),me=get(state.me);const rel=me&&me.id!==p.id?relationship(me.id,p.id):null;
  const group=(name,arr)=>arr.length?'<section class="panel"><h2>'+name+'</h2><div class="person-list">'+arr.map(personCard).join('')+'</div></section>':'';
  return '<button class="back" data-action="nav" data-page="people">'+icon('arrow')+' Pessoas</button><div class="profile-top">'+avatar(p)+'<div><span class="tag">'+genLabel(genKey(p))+'</span><h1>'+esc(p.name)+'</h1><p class="sub">'+years(p)+(me?.id===p.id?' · Você':rel?' · '+esc(rel.title):'')+'</p></div><div class="profile-actions">'+btn('Ver na árvore','focus-tree','data-id="'+p.id+'"','btn','tree')+btn('Ver parentesco','person-relation','data-id="'+p.id+'"','btn secondary','relation')+'</div></div><div class="profile-grid"><section class="panel"><h2>História de vida</h2><p>'+esc(p.bio||(isReal()?'Dados resumidos da pessoa na exportação. Notas e fotografias não são importadas nesta etapa.':'Biografia ainda não adicionada. Este perfil faz parte da árvore de demonstração.'))+'</p><div style="margin-top:14px">'+btn(me?.id===p.id?'Minha pessoa de referência':'Esta pessoa sou eu','set-me','data-id="'+p.id+'"','btn secondary small','user')+'</div></section><section class="panel"><h2>Descendência</h2><div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">'+[1,2,3].map((n)=>{let ids=[p.id];for(let j=0;j<n;j++)ids=[...new Set(ids.flatMap(id=>children(id).map(c=>c.id)))];return '<div class="generation"><strong>'+ids.length+'</strong><small>'+['Filhos','Netos','Bisnetos'][n-1]+'</small></div>'}).join('')+'</div></section>'+group('Pais',parents)+group('Cônjuges',sp)+group('Filhos',kids)+group('Irmãos',siblings)+'</div>'}
@@ -176,12 +257,12 @@ function applyImport(){
 function activateReal(result){
    realSource={root:result.root,roots:result.roots,mode:result.mode};people=result.people;memories=[];questions=realQuiz(people);
    pendingImport=null;
-   Object.assign(state,{personId:result.root,treeId:result.root,treeMode:'desc',zoom:1,me:null,a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:0});
+   Object.assign(state,{personId:result.root,treeId:result.root,treeMode:'desc',treeSpouses:true,zoom:1,me:null,a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:0});
    state.page='home';closeDialog();openIdentityEntry();
 }
 function restoreDemo(){
  pendingImport=null;realSource=null;people=demoData.persons;memories=demoData.memories;questions=demoData.quiz;
- Object.assign(state,{personId:'a1',treeId:'a1',treeMode:'desc',zoom:1,me:readLocal('melo.me',null),a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)});
+ Object.assign(state,{personId:'a1',treeId:'a1',treeMode:'desc',treeSpouses:true,zoom:1,me:readLocal('melo.me',null),a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)});
  closeDialog();navTo('home');toast('Dados da sessão descartados.');
 }
 
@@ -286,7 +367,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'close':closeDialog();break;
 }});
 document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){identityChoice=null;document.querySelector('#identity-results').innerHTML=identityResults(e.target.value);updateIdentityChoice()}});
-document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
+document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'tree-spouses':state.treeSpouses=e.target.checked;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
 document.addEventListener('submit',e=>{if(e.target.id==='global-search'){e.preventDefault();navTo('people',{query:document.querySelector('#global-q').value,gen:0})}});
 document.querySelector('#dialog')?.addEventListener('close',()=>{if(!document.querySelector('#dialog').open){pendingImport=null;if(!entryStep)identityChoice=null;document.querySelector('#dialog').innerHTML=''}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
