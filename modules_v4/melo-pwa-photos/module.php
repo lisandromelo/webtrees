@@ -45,7 +45,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     public function title(): string { return 'Família Melo — fotografias da PWA'; }
     public function description(): string { return 'Fotografias autorizadas do recorte genealógico para gestores e visitantes habilitados.'; }
     public function customModuleAuthorName(): string { return 'Família Melo'; }
-    public function customModuleVersion(): string { return '1.2.0'; }
+    public function customModuleVersion(): string { return '1.3.0'; }
     public function customModuleLatestVersionUrl(): string { return ''; }
     public function customModuleSupportUrl(): string { return ''; }
     public function isEnabledByDefault(): bool { return true; }
@@ -182,6 +182,140 @@ return new class extends AbstractModule implements ModuleCustomInterface {
         ]);
         return $this->response(200, implode("\n", $out) . "\n", 'text/x-gedcom; charset=UTF-8')
             ->withHeader('X-Melo-Photos', '1');
+    }
+
+
+    /**
+     * Produce one small WebP or JPEG, independently of the genealogy response.
+     * The server cache is private; verify the current session and every selected
+     * photo before consulting it. No client-supplied media IDs are accepted.
+     */
+    public function getCoverAction(ServerRequestInterface $request): ResponseInterface {
+        $tree = Validator::attributes($request)->tree();
+        $user = Validator::attributes($request)->user();
+        $principal = $this->principal($tree, $user);
+        $config = $this->config($tree);
+        $session = Session::get(self::SESSION_KEY, []);
+        if ($principal === null || $config === null || !is_array($session)
+            || ($session['tree'] ?? null) !== $tree->name()
+            || ($session['principal'] ?? null) !== $principal
+            || ($session['scope'] ?? null) !== hash('sha256', serialize($config['roots']))
+            || !is_array($session['allowed'] ?? null)) {
+            return $this->response(403, 'Capa indisponível.');
+        }
+        if (!function_exists('imagetypes')) return $this->response(503, 'GD indisponível.');
+        $webp = function_exists('imagewebp') && (imagetypes() & IMG_WEBP);
+        if (!$webp && !function_exists('imagejpeg')) return $this->response(503, 'Formato de imagem indisponível.');
+
+        // Use the first portrait issued for each person, just like the PWA avatar.
+        $portraits = [];
+        foreach ($session['allowed'] as [$personId, $mediaId, $factId]) {
+            $portraits[$personId] ??= [$mediaId, $factId];
+        }
+        $day = (new \DateTimeImmutable('now', new \DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+        uksort($portraits, static fn($a, $b): int => strcmp(
+            hash('sha256', $day . ':' . $tree->name() . ':' . $a),
+            hash('sha256', $day . ':' . $tree->name() . ':' . $b)
+        ));
+        $selected = [];
+        $fingerprints = [];
+        $seen = [];
+        // At most 12 portraits, from at most 48 candidate people.
+        foreach (array_slice($portraits, 0, 48, true) as $personId => [$mediaId, $factId]) {
+            try {
+                $person = Registry::individualFactory()->make((string) $personId, $tree);
+                if (!$person instanceof Individual) continue;
+                foreach ($this->visibleFiles($person) as $file) {
+                    if ($file->media()->xref() !== $mediaId || $file->factId() !== $factId) continue;
+                    $filename = $file->filename();
+                    if (isset($seen[$filename]) || !$file->fileExists()) break;
+                    $modified = $tree->mediaFilesystem()->lastModified($filename);
+                    $seen[$filename] = true;
+                    $selected[] = $file;
+                    $fingerprints[] = [$personId, $mediaId, $factId, $filename, $modified];
+                    break;
+                }
+            } catch (\Throwable) {
+                // A damaged or inaccessible portrait never prevents app access.
+            }
+            if (count($selected) === 12) break;
+        }
+        if (count($selected) < 2) return $this->response(404, 'Capa indisponível.');
+
+        // Fill the entire grid; use a smaller grid when there are few portraits.
+        [$cols, $rows] = match (true) {
+            count($selected) >= 12 => [4, 3],
+            count($selected) >= 9 => [3, 3],
+            count($selected) >= 8 => [4, 2],
+            count($selected) >= 6 => [3, 2],
+            count($selected) >= 4 => [2, 2],
+            default => [2, 1],
+        };
+        $count = $cols * $rows;
+        $selected = array_slice($selected, 0, $count);
+        $fingerprints = array_slice($fingerprints, 0, $count);
+        $watermark = Auth::needsWatermark($tree, $user);
+        $build = static function () use ($selected, $cols, $rows, $watermark, $webp): string {
+            $width = 768;
+            $height = 512;
+            $gap = 3;
+            $canvas = imagecreatetruecolor($width, $height);
+            if ($canvas === false) return '';
+            try {
+                imagefill($canvas, 0, 0, imagecolorallocate($canvas, 37, 74, 60));
+                $factory = Registry::imageFactory();
+                foreach ($selected as $i => $file) {
+                    // Thumbnail decoding is bounded; never decode original files in GD.
+                    $blob = $factory->mediaFileThumbnail($file, 256, 256, ImageOperation::from('crop'), $watermark);
+                    if ($blob === '' || strlen($blob) > 2 * 1024 * 1024) return '';
+                    $info = @getimagesizefromstring($blob);
+                    if (!$info || $info[0] > 512 || $info[1] > 512) return '';
+                    $thumb = @imagecreatefromstring($blob);
+                    if ($thumb === false) return '';
+                    try {
+                        $col = $i % $cols;
+                        $row = intdiv($i, $cols);
+                        $x = (int) floor($col * $width / $cols);
+                        $y = (int) floor($row * $height / $rows);
+                        $w = (int) floor(($col + 1) * $width / $cols) - $x - $gap;
+                        $h = (int) floor(($row + 1) * $height / $rows) - $y - $gap;
+                        $sw = imagesx($thumb);
+                        $sh = imagesy($thumb);
+                        // Fit to the tile without cropping WebTrees' watermark.
+                        $scale = min($w / $sw, $h / $sh);
+                        $dw = max(1, (int) floor($sw * $scale));
+                        $dh = max(1, (int) floor($sh * $scale));
+                        imagecopyresampled($canvas, $thumb, $x + intdiv($w - $dw, 2), $y + intdiv($h - $dh, 2),
+                            0, 0, $dw, $dh, $sw, $sh);
+                    } finally {
+                        imagedestroy($thumb);
+                    }
+                }
+                foreach ([78, 65, 52] as $quality) {
+                    ob_start();
+                    try {
+                        $ok = $webp ? imagewebp($canvas, null, $quality) : imagejpeg($canvas, null, $quality);
+                        $bytes = (string) ob_get_contents();
+                    } finally {
+                        ob_end_clean();
+                    }
+                    if ($ok && $bytes !== '' && strlen($bytes) <= 200 * 1024) return $bytes;
+                }
+                return '';
+            } finally {
+                imagedestroy($canvas);
+            }
+        };
+        try {
+            $key = 'melo-pwa-cover-v1:' . hash('sha256', serialize([
+                $tree->name(), $session['scope'], $day, $watermark, $webp, $fingerprints,
+            ]));
+            $bytes = Registry::cache()->file()->remember($key, $build, 86400);
+            if (is_string($bytes) && $bytes !== '') return $this->response(200, $bytes, $webp ? 'image/webp' : 'image/jpeg');
+        } catch (\Throwable) {
+            // Nothing private is exposed if the cache or an image fails.
+        }
+        return $this->response(404, 'Capa indisponível.');
     }
 
     public function getPhotoAction(ServerRequestInterface $request): ResponseInterface {

@@ -10,6 +10,7 @@ const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',
 let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
 let entryStep=null,entryError="";
+let coverBlobUrl=null,coverRequest=null;
 const isReal=()=>!!realSource;
 const spouses=p=>p?.spouses??(p?.spouse?[p.spouse]:[]);
 const genKey=p=>p.gen??-999;
@@ -174,11 +175,44 @@ function render(){
  if(entryStep){renderEntry();return}
  const me=get(state.me), active=state.page;
  document.querySelector('#app').innerHTML='<aside class="sidebar"><div class="brand">'+logo()+'<div><strong>Família Melo</strong><small>Nossas raízes</small></div></div><nav class="nav" aria-label="Navegação principal">'+nav.map(n=>navBtn(n)).join('')+'</nav><div class="side-bottom"><button class="nav-item" data-action="install">'+icon('download')+' Instalar aplicativo</button><button class="nav-item" data-action="data-source">'+icon('book')+' Fonte genealógica</button><div class="side-note">'+(isReal()?'Dados de sessão · somente leitura':'Versão demonstrativa · dados fictícios')+'</div></div></aside><div class="layout"><header class="header"><button class="mobile-brand" data-action="nav" data-page="home">'+logo()+'<span>Família Melo</span></button><form class="header-search" id="global-search">'+icon('search')+'<label class="sr-only" for="global-q">Buscar um familiar</label><input id="global-q" placeholder="Buscar um familiar..." autocomplete="off"></form><div class="top-actions"><button class="icon-button mobile-extra" data-action="search" aria-label="Buscar">'+icon('search')+'</button><button class="me-button" data-action="identify" aria-label="Escolher minha pessoa de referência">'+avatar(me)+'<span class="me-name">'+(me?esc(first(me)):'Minha identidade')+'<small>'+(me?'Pessoa de referência':'Identifique-se na árvore')+'</small></span>'+icon('chevron')+'</button></div></header><main class="page" id="main"><div class="demo">'+icon('info')+'<span>'+(isReal()?(realSource.mode==='couple'?'webtrees conectado':'GEDCOM do webtrees')+' · '+people.length+' pessoas · somente nesta sessão':'Versão de demonstração — dados e fotografia fictícios')+'</span><button class="source-link" data-action="data-source">'+(isReal()?'Gerenciar dados':window.MELO_WEBTREES_ENDPOINT?'Conectar ao webtrees':'Importar GEDCOM')+'</button></div>'+({home:homeView,tree:treeView,people:peopleView,profile:profileView,relation:relationView,memories:memoriesView,quiz:quizView,more:moreView}[active]||homeView)()+'</main></div><nav class="bottom-nav" aria-label="Navegação móvel">'+nav.slice(0,4).map(n=>navBtn(n,true)).join('')+'<button class="'+(['more','memories','quiz'].includes(active)?'active':'')+'" data-action="nav" data-page="more">'+icon('menu')+'<span>Mais</span></button></nav>';
+ if(state.page==='home')loadCover();
  if(state.page==='tree'){
   const vp=document.querySelector('#tree-viewport');
   if(vp?.querySelector)setupTreeGestures(vp);
   requestAnimationFrame(()=>{if(document.querySelector('#tree-viewport')===vp)centerTree()});
  }
+}
+function clearCover(){
+ if(coverRequest)coverRequest.abort();
+ coverRequest=null;
+ if(coverBlobUrl)URL.revokeObjectURL(coverBlobUrl);
+ coverBlobUrl=null;
+}
+function paintCover(){
+ const hero=document.querySelector('.hero-img');
+ if(!hero)return;
+ if(coverBlobUrl&&realSource?.coverUrl){
+  hero.innerHTML='<img class="hero-mosaic" src="'+esc(coverBlobUrl)+'" alt="Mosaico de fotografias da Família Melo" decoding="async">';
+  hero.classList.add('has-mosaic');
+  hero.setAttribute('aria-label','Mosaico de fotografias da Família Melo');
+ }
+}
+function loadCover(){
+ const source=realSource;
+ if(!source?.coverUrl)return;
+ if(coverBlobUrl){paintCover();return}
+ if(source.coverAttempted)return;
+ source.coverAttempted=true;
+ const controller=new AbortController();coverRequest=controller;
+ const timer=setTimeout(()=>controller.abort(),12000);
+ fetch(new URL(source.coverUrl),{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal})
+  .then(async response=>{
+   if(!response.ok||!['image/webp','image/jpeg'].includes(response.headers.get('Content-Type')?.split(';')[0]))return;
+   const blob=await response.blob();
+   if(realSource!==source||controller.signal.aborted||blob.size===0||blob.size>200*1024)return;
+   coverBlobUrl=URL.createObjectURL(blob);
+   if(state.page==='home'&&!entryStep)paintCover();
+  }).catch(()=>{}).finally(()=>{clearTimeout(timer);if(coverRequest===controller)coverRequest=null});
 }
 function homeView(){
  const me=get(state.me);
@@ -609,7 +643,11 @@ async function loadWebtrees(){
    // prevent use of the already validated genealogy connection.
    try{
     const live=await readWebtrees(companion,15000);
-    if(live?.photos)return attachPhotos(Gedcom.coupleScope(Gedcom.parse(live.text,true)),photo);
+    if(live?.photos){
+     const result=attachPhotos(Gedcom.coupleScope(Gedcom.parse(live.text,true)),photo);
+     if(result.people.filter(p=>p.photos.length).length>=2)result.coverUrl=photoEndpoint(url,'cover')?.href;
+     return result;
+    }
    }catch(e){if(/Acesso restrito|casal de referência/.test(e.message))throw e}
   }
   const live=await readWebtrees(url,15000);
@@ -646,12 +684,14 @@ function applyImport(){
  }catch(e){status.textContent=e.message}
 }
 function activateReal(result){
-   realSource={root:result.root,roots:result.roots,mode:result.mode,photoStatus:result.photoStatus};people=result.people;memories=[];questions=realQuiz(people);
+   clearCover();
+   realSource={root:result.root,roots:result.roots,mode:result.mode,photoStatus:result.photoStatus,coverUrl:result.coverUrl};people=result.people;memories=[];questions=realQuiz(people);
    pendingImport=null;
    Object.assign(state,{personId:result.root,treeId:result.root,treeMode:'desc',treeSpouses:true,zoom:1,me:null,a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:0});
    state.page='home';closeDialog();openIdentityEntry();
 }
 function restoreDemo(){
+ clearCover();
  pendingImport=null;realSource=null;people=demoData.persons;memories=demoData.memories;questions=demoData.quiz;
  Object.assign(state,{personId:'a1',treeId:'a1',treeMode:'desc',treeSpouses:true,zoom:1,me:readLocal('melo.me',null),a:null,b:null,query:'',gen:0,group:'generation',relation:false,quizIndex:0,answers:[],quizDone:false,quizBest:readLocal('melo.best',0)});
  closeDialog();navTo('home');toast('Dados da sessão descartados.');

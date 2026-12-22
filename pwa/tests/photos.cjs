@@ -27,7 +27,7 @@ const fixture=`0 HEAD
 1 CHIL @I3@
 0 TRLR
 `;
-function setup({status=200,photoStatus=200,header=true,gedcom=fixture}={}){
+function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatus=404,coverType="image/jpeg"}={}){
  const calls=[],listeners={},elements=new Map();let writes=0;
  function element(id){if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',disabled:false,value:'',open:false,classList:{add(){},remove(){},toggle(){}},focus(){},setAttribute(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false}});return elements.get(id);}
  const ctx={URL,TextDecoder,Uint8Array,AbortController,setTimeout,clearTimeout,requestAnimationFrame(){},console,
@@ -38,6 +38,7 @@ function setup({status=200,photoStatus=200,header=true,gedcom=fixture}={}){
   fetch:async(url,options)=>{
    assert.equal(url.origin,'http://localhost');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const route=url.searchParams.get('route');calls.push(route);
+   if(route.includes('/cover/'))return {status:coverStatus,ok:coverStatus===200,headers:{get:()=>coverType},blob:async()=>new Blob(['cover fixture'],{type:coverType})};
    const companion=route.includes('_melo-pwa-photos_'),n=companion?photoStatus:status;
    return {status:n,ok:n===200,headers:{get:key=>key==='X-Melo-Photos'?(companion&&header&&n===200?'1':null):n===200?'text/x-gedcom':'text/plain'},arrayBuffer:async()=>new TextEncoder().encode(gedcom).buffer};
   }
@@ -99,6 +100,20 @@ function setup({status=200,photoStatus=200,header=true,gedcom=fixture}={}){
  shared.run('viewPhoto(people[0].id,1)');
  assert.match(shared.element('#dialog').innerHTML,/1 pessoa/);
  assert.doesNotMatch(shared.element('#dialog').innerHTML,/Ver perfil de Paulo Exemplo/);
+ // Cover is requested only after entering home, not during genealogy load.
+ const cover=setup({gedcom:linkedFixture,coverStatus:200});await cover.run('init()');
+ assert.deepEqual(cover.calls,['/module/_melo-pwa-photos_/gedcom/example']);
+ cover.run('finishEntry(true)');await new Promise(r=>setImmediate(r));
+ assert.equal(cover.calls.filter(x=>x.includes('/cover/')).length,1);
+ assert.ok(cover.run('coverBlobUrl.startsWith("blob:")'));
+ assert.match(cover.element('.hero-img').innerHTML,/hero-mosaic/);
+ cover.run('navTo("people");navTo("home")');
+ assert.equal(cover.calls.filter(x=>x.includes('/cover/')).length,1);
+ cover.run('restoreDemo()');assert.equal(cover.run('coverBlobUrl'),null);
+ const failedCover=setup({gedcom:linkedFixture});await failedCover.run('init()');
+ failedCover.run('finishEntry(true)');await new Promise(r=>setImmediate(r));
+ assert.equal(failedCover.run('coverBlobUrl'),null);
+ assert.match(failedCover.run('homeView()'),/Fotografia ilustrativa/);
  // Missing module, stale old server response, and a denied session.
  const old=setup({photoStatus:404});await old.run('init()');assert.equal(old.calls.length,2);assert.equal(old.run('realSource.photoStatus'),'unavailable');assert.equal(old.run('personPhotos(people[0]).length'),0);
  const noHeader=setup({header:false});await noHeader.run('init()');assert.equal(noHeader.calls.length,2);assert.equal(noHeader.run('personPhotos(people[0]).length'),0);
