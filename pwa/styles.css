@@ -32,3 +32,59 @@ dialog:has([data-photo-zoom-frame]){max-width:min(94vw,740px);max-height:calc(10
 .hero-img.has-mosaic{background:#254a3c}.hero-img.has-mosaic:after{content:none}.hero-mosaic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 
 .cover-shuffle{position:absolute;z-index:2;right:12px;bottom:12px;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 12px;border:1px solid #ffffff70;border-radius:10px;color:#fff;background:#204438ed;font:inherit;font-size:.82rem;font-weight:700;box-shadow:0 2px 9px #0004;cursor:pointer}.cover-shuffle .icon{width:18px;height:18px;flex:none}.cover-shuffle:hover{background:#16382e}.cover-shuffle:focus-visible{outline:2px solid #fff;outline-offset:3px}.cover-shuffle[aria-busy="true"]{opacity:.8;cursor:wait}
+
+/* Família Melo — crest, warm gold accents, and a clearer genealogy canvas. */
+.logo-mark{width:44px;height:49px;background:#fff;border:1px solid #ded8c5;border-radius:10px;flex:none;padding:3px;box-shadow:0 2px 7px #253d320b}
+.logo-mark img{width:100%;height:100%;object-fit:contain;display:block}
+.hero-identity{display:flex;align-items:center;gap:12px;max-width:100%}
+.hero-crest{width:58px;height:74px;object-fit:contain;background:#fff;padding:4px;border-radius:9px;flex:none;box-shadow:0 2px 9px #0002}
+.hero-kicker{color:#f0deb4}
+.tree-wrap{border-color:#ded8c9}
+.tree-toolbar{padding:12px 14px;gap:12px;align-items:center;border-color:#e1dbcd}
+.tree-reference{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:320px}
+.tree-reference small{font-size:.71rem;color:var(--muted)}
+.tree-reference strong{color:var(--forest);font-size:.93rem;line-height:1.2;font-weight:650;overflow-wrap:anywhere}
+.tree-toolbar-actions,.tree-view-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.tree-toolbar-actions{justify-content:flex-end}
+.tree-tool{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:7px 10px;gap:5px;border:1px solid #dcd7c8;border-radius:10px;color:var(--forest);background:white;font-size:.78rem;font-weight:650;white-space:nowrap;cursor:pointer}
+.tree-tool .icon{width:17px;height:17px;flex:none}
+.tree-tool:hover,.tree-tool[aria-pressed="true"]{background:#f4efe1;border-color:#bfa16a}
+.tree-tool:focus-visible,.tree-node:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
+.tree-viewport{height:64vh;height:clamp(320px,67dvh,760px);max-height:none;min-height:300px;background:#fafaf7;background-image:none;padding:16px}
+.tree-family-block{fill:#fff;stroke:#cbbc99;stroke-width:1.6}
+.tree-family-line{stroke:#557a62;stroke-width:2.2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.spouse-line{stroke:#a38347;stroke-width:2.15;stroke-dasharray:none;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.tree-family-junction{fill:#a38347;stroke:#fff;stroke-width:.8}
+.tree-node{border:1.4px solid #dad7cc;background:#fff;border-radius:14px;box-shadow:0 2px 8px #24382b0c;height:114px;gap:3px;padding:5px 6px}
+.tree-node .avatar{width:43px;height:43px;font-size:.87rem;flex:none;border:1px solid #d5c49b}
+.tree-node strong{font-size:.85rem;font-weight:550;color:#27352e;line-height:1.13;max-width:100%;overflow-wrap:anywhere}
+.tree-node small{font-size:.66rem;color:#6b7068;line-height:1.06}
+.tree-node.tree-partner{border:1.4px solid #cbbc99;background:#fffdf7}
+.tree-node.tree-partner small{font-weight:500;color:#816a3b}
+.tree-node.tree-joined{border:1px solid transparent;border-radius:14px;box-shadow:none;background:transparent}
+.tree-node.tree-joined:hover{background:#f5f4ed;box-shadow:none}
+.tree-node.focus{border:2px solid #52765f;background:#ebf4e9;box-shadow:none}
+.tree-node.focus.tree-joined{border:2px solid #52765f;background:#edf4eb}
+.tree-deceased{font-weight:600;color:#8a7550}
+.tree-legend{font-size:.76rem;padding:9px 13px;border-top:1px solid #e2dfd5}
+.tree-wrap.is-expanded{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;border:none;border-radius:0;box-shadow:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:#fff}
+.tree-wrap.is-expanded .tree-toolbar,.tree-wrap.is-expanded .tree-legend{flex:none}
+.tree-wrap.is-expanded .tree-viewport{flex:1 1 0;min-height:0;max-height:none;height:auto}
+body:has(.tree-wrap.is-expanded){overflow:hidden}
+#app:has(.tree-wrap.is-expanded) :is(.sidebar,.header,.bottom-nav,.demo,.page-head,.tree-controls){visibility:hidden}
+@media(max-width:760px){
+ .mobile-brand .logo-mark{width:37px;height:43px;border-radius:8px;padding:2px}
+ .entry-brand .logo-mark{width:45px;height:53px}
+ .hero-crest{width:48px;height:61px;padding:3px}
+ .tree-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 10px}
+ .tree-toolbar-actions{display:contents}
+ .tree-reference{max-width:none}
+ .tree-reference strong{font-size:.87rem}
+ .tree-toolbar .zoom{grid-column:2;grid-row:1;gap:4px}
+ .tree-toolbar .icon-button{min-width:37px;min-height:37px}
+ .tree-view-tools{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .tree-tool{min-height:40px;padding:5px 3px;font-size:.75rem;gap:4px}
+ .tree-tool .icon{width:16px;height:16px}
+ .tree-viewport{height:65vh;height:clamp(310px,66dvh,720px);min-height:310px;padding:12px 10px}
+ .tree-wrap.is-expanded .tree-viewport{height:auto;min-height:0}
+}

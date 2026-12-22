@@ -16,11 +16,38 @@ assert.equal(run('state.treeId'),'c1');assert.equal(run('state.treeMode'),'desc'
 assert.match(element('#app').innerHTML,/data-action="my-tree"/);assert.match(element('#app').innerHTML,/data-action="tree-mode" data-mode="asc"/);
 click('focus-tree',{id:'a1'});click('my-tree');assert.equal(run('state.treeId'),'c1');
 run('state.me=null;render()');assert.doesNotMatch(element('#app').innerHTML,/data-action="my-tree"/);
+// A true compact couple gets one shared outline without losing either card.
+run('state.treeId="a1";state.treeMode="desc";state.treeSpouses=true;render()');
+const grouped=run('treeVisualGroups(treeLayout("a1","desc",true)).map(g=>g.map(n=>n.p.id).join(":"))');
+assert([...grouped].includes('a1:a2'));
+assert.match(element('#app').innerHTML,/tree-family-block/);
+assert.match(element('#app').innerHTML,/data-action="profile" data-id="a1"/);
+assert.match(element('#app').innerHTML,/data-action="profile" data-id="a2"/);
+assert.match(element('#app').innerHTML,/data-action="fit-tree"/);
+assert.match(element('#app').innerHTML,/data-action="expand-tree"/);
+assert.doesNotMatch(element('#app').innerHTML,/Datas não exibidas/);
+run('state.treeSpouses=false;render()');
+assert.doesNotMatch(element('#app').innerHTML,/tree-family-block/);
+ctx.multi=[
+ {id:'p',name:'Principal',parents:[],spouses:['s1','s2'],gen:1},
+ {id:'s1',name:'Primeiro cônjuge',parents:[],spouses:['p'],gen:1},
+ {id:'s2',name:'Segundo cônjuge',parents:[],spouses:['p'],gen:1},
+ {id:'c1',name:'Filho A',parents:['p','s1'],spouses:[],gen:2},
+ {id:'c2',name:'Filho B',parents:['p','s2'],spouses:[],gen:2}
+];
+run('people=multi;state.treeId="p";state.treeSpouses=true;render()');
+assert.equal(run('treeVisualGroups(treeLayout("p","desc",true)).length'),0);
+assert.equal((element('#app').innerHTML.match(/data-action="profile" data-id="p"/g)||[]).length,1);
+assert.equal(run('treeLayout("p","desc",true).familyLinks.length'),2);
+run('people=demoData.persons;state.treeId="a1"');
+
 function viewport(){
  const handlers={},controls=new Map(),classes=new Set(),captures=new Set(),stage={style:{}},canvas={dataset:{width:'1000',height:'800',scale:'1'},style:{width:'1000px',height:'800px'},querySelector:()=>stage};
  const toolbar={querySelector(s){if(!controls.has(s))controls.set(s,{});return controls.get(s)}};
+ const expandButton={innerHTML:'',attributes:{},setAttribute(k,v){this.attributes[k]=v}};
+ const expandedClasses=new Set(),wrap={classList:{toggle(k,v){if(v)expandedClasses.add(k);else expandedClasses.delete(k)}},querySelector:s=>s==='.tree-toolbar'?toolbar:expandButton};
  const width=()=>parseFloat(canvas.style.width),height=()=>parseFloat(canvas.style.height);
- let x=100,y=80;const vp={clientWidth:400,clientHeight:300,canvas,stage,handlers,controls,classes,captures,querySelector:()=>canvas,closest:()=>({querySelector:()=>toolbar}),getBoundingClientRect:()=>({left:0,top:0,width:400,height:300}),addEventListener(t,fn){handlers[t]=fn},setPointerCapture(id){captures.add(id)},classList:{add:n=>classes.add(n),remove:n=>classes.delete(n)},get scrollLeft(){return Math.min(x,Math.max(0,width()-400))},set scrollLeft(n){x=Math.max(0,Math.min(n,width()-400))},get scrollTop(){return Math.min(y,Math.max(0,height()-300))},set scrollTop(n){y=Math.max(0,Math.min(n,height()-300))}};
+ let x=100,y=80;const vp={clientWidth:400,clientHeight:300,canvas,stage,handlers,controls,classes,captures,expandedClasses,expandButton,querySelector:()=>canvas,closest:()=>wrap,getBoundingClientRect:()=>({left:0,top:0,width:400,height:300}),addEventListener(t,fn){handlers[t]=fn},setPointerCapture(id){captures.add(id)},classList:{add:n=>classes.add(n),remove:n=>classes.delete(n)},get scrollLeft(){return Math.min(x,Math.max(0,width()-400))},set scrollLeft(n){x=Math.max(0,Math.min(n,width()-400))},get scrollTop(){return Math.min(y,Math.max(0,height()-300))},set scrollTop(n){y=Math.max(0,Math.min(n,height()-300))}};
  canvas.getBoundingClientRect=()=>({left:Math.max(0,(400-width())/2)-vp.scrollLeft,top:-vp.scrollTop});
  return vp;
 }
@@ -41,4 +68,16 @@ pointer('pointerdown',4,180,150);pointer('pointermove',4,150,140);assert.equal(v
 let prevented=false;vp.handlers.wheel({ctrlKey:false,deltaY:-100,clientX:200,clientY:150,preventDefault(){prevented=true}});assert(!prevented);assert.equal(run('state.zoom'),2);
 vp.handlers.wheel({ctrlKey:true,deltaY:-1000,deltaMode:0,clientX:200,clientY:150,preventDefault(){prevented=true}});assert(prevented);assert.equal(run('state.zoom'),2.5);
 click('zoom',{delta:'-0.15'});assert.equal(run('state.zoom'),2.35);
-console.log('Árvore pessoal, pinça ancorada, arraste, limites, botões, touchpad e prevenção de cliques involuntários: OK.');
+vp=fresh();click('fit-tree');
+assert.equal(run('state.zoom'),.375);assert.equal(vp.canvas.style.height,'300px');
+assert.equal(vp.scrollLeft,0);assert.equal(vp.scrollTop,0);
+vp=fresh();vp.canvas.dataset.width='8000';vp.canvas.style.width='8000px';click('fit-tree');
+assert.equal(run('state.zoom'),.05);assert.equal(vp.canvas.style.width,'400px');
+assert.equal(vp.controls.get('.tree-zoom-value').textContent,'5%');
+assert(vp.controls.get('[data-delta="-0.15"]').disabled);
+click('zoom',{delta:'0.15'});assert.equal(run('state.zoom'),.2);
+vp=fresh();click('expand-tree');assert(run('treeExpanded'));assert(vp.expandedClasses.has('is-expanded'));
+assert.equal(vp.expandButton.attributes['aria-pressed'],'true');assert.match(vp.expandButton.innerHTML,/Sair/);
+listeners.keydown({key:'Escape',preventDefault(){}});assert(!run('treeExpanded'));assert(!vp.expandedClasses.has('is-expanded'));
+click('expand-tree');click('nav',{page:'home'});assert(!run('treeExpanded'));
+console.log('Árvore pessoal, pinça ancorada, arraste, limites, botões, touchpad e prevenção de cliques involuntários, núcleos familiares, ajuste de árvore grande e tela cheia: OK.');
