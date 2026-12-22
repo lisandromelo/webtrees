@@ -9,17 +9,27 @@ PORT="${WT_SSH_PORT:-65002}"
 REMOTE_DIR="${WT_REMOTE_DIR:-/home/u857442812/domains/lisandromelo.com.br/public_html/familia}"
 REF="HEAD"
 LIVE=0
+PWA_ONLY=0
+PWA_CONFIG=""
 
 usage() {
-  echo "Uso: $0 [--dry-run|--live] [--ref COMMIT]"
+  echo "Uso: $0 [--dry-run|--live] [--ref COMMIT] [--pwa-only [--pwa-config ARQUIVO]]"
   echo "O padrão é simular. --live envia os arquivos do commit e garante a tabela dos links temporários."
   echo "Arquivos não commitados não entram. data/, vendor/ e a mídia do servidor não são apagados."
+  echo "--pwa-only atualiza apenas a PWA e seus dois módulos, sem --delete nem alteração do banco."
+  echo "--pwa-config ARQUIVO permite copiar a configuração privada apenas se ela ainda não existir no servidor."
+  echo "Use a configuração local somente se a árvore e as referências forem as mesmas no servidor."
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --live) LIVE=1 ;;
     --dry-run) LIVE=0 ;;
+    --pwa-only) PWA_ONLY=1 ;;
+    --pwa-config)
+      PWA_CONFIG="${2:?informe o arquivo de configuração da PWA}"
+      shift
+      ;;
     --ref)
       REF="${2:?informe o commit}"
       shift
@@ -29,6 +39,12 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+if [[ -n "$PWA_CONFIG" ]]; then
+  [[ $PWA_ONLY -eq 1 ]] || { echo "--pwa-config exige --pwa-only." >&2; exit 1; }
+  [[ "$PWA_CONFIG" = /* ]] || PWA_CONFIG="$ROOT_DIR/$PWA_CONFIG"
+  [[ -f "$PWA_CONFIG" && -r "$PWA_CONFIG" ]] || { echo "Configuração local da PWA não encontrada." >&2; exit 1; }
+fi
 
 git -C "$ROOT_DIR" rev-parse --verify "${REF}^{commit}" >/dev/null
 COMMIT="$(git -C "$ROOT_DIR" rev-parse --short "${REF}^{commit}")"
@@ -61,6 +77,65 @@ echo "Commit: ${COMMIT}"
 echo "Destino: ${REMOTE}:${REMOTE_DIR}"
 echo "Modo: $([[ $LIVE -eq 1 ]] && echo aplicar || echo simulação)"
 
+# The PWA shares the webtrees origin/session. A selective deployment avoids
+# the full-tree rsync --delete, Composer and database operations.
+if [[ $PWA_ONLY -eq 1 ]]; then
+  for path in pwa/index.html pwa/app.js pwa/connection.js \
+    scripts/pwa-integration/melo-pwa/module.php scripts/pwa-integration/melo-pwa/Scope.php \
+    modules_v4/melo-pwa-photos/module.php; do
+    [[ -f "$TMP/src/$path" ]] || { echo "Commit sem $path; implantação PWA interrompida." >&2; exit 1; }
+  done
+  echo "Escopo: somente PWA e módulos melo-pwa / melo-pwa-photos."
+  "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && test -f index.php && test -d modules_v4 && test -d data" || {
+    echo "Raiz remota do WebTrees não encontrada." >&2; exit 1;
+  }
+  CONFIG_PRESENT=0
+  if "${SSH[@]}" "$REMOTE" "test -r '$REMOTE_DIR/data/melo-pwa-config.php'"; then
+    CONFIG_PRESENT=1
+    echo "Configuração privada existente: será preservada."
+  elif [[ -n "$PWA_CONFIG" ]]; then
+    echo "Configuração privada ausente: será copiada somente se não existir."
+  else
+    echo "Configuração privada ausente. Informe --pwa-config data/melo-pwa-config.php caso a árvore e os XREFs sejam os mesmos." >&2
+    if [[ $LIVE -eq 1 ]]; then
+      echo "Nenhum arquivo foi enviado. Prepare a configuração antes da implantação." >&2; exit 1
+    fi
+  fi
+
+  pwa_rsync=(-rlptz --checksum --itemize-changes -e "$RSYNC_SSH")
+  if [[ $LIVE -eq 0 ]]; then pwa_rsync+=(-n); fi
+
+  # The original connector is not tracked under modules_v4 because it was
+  # locally installed before this deployment script. Keep any existing copy.
+  rsync "${pwa_rsync[@]}" --ignore-existing -- \
+    "$TMP/src/scripts/pwa-integration/melo-pwa/" "$REMOTE:$REMOTE_DIR/modules_v4/melo-pwa/"
+  rsync "${pwa_rsync[@]}" -- \
+    "$TMP/src/modules_v4/melo-pwa-photos/" "$REMOTE:$REMOTE_DIR/modules_v4/melo-pwa-photos/"
+
+  if [[ $CONFIG_PRESENT -eq 0 && -n "$PWA_CONFIG" ]]; then
+    rsync "${pwa_rsync[@]}" --ignore-existing --chmod=F600 -- \
+      "$PWA_CONFIG" "$REMOTE:$REMOTE_DIR/data/melo-pwa-config.php"
+  fi
+
+  if [[ $LIVE -eq 1 ]]; then
+    # Stop before updating the browser app if either connector cannot be
+    # parsed by the remote PHP runtime. No configuration contents are printed.
+    "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && php -l modules_v4/melo-pwa/module.php && php -l modules_v4/melo-pwa/Scope.php && php -l modules_v4/melo-pwa-photos/module.php && php -l data/melo-pwa-config.php"
+  fi
+  rsync "${pwa_rsync[@]}" --exclude=/tests/ -- \
+    "$TMP/src/pwa/" "$REMOTE:$REMOTE_DIR/pwa/"
+
+  if [[ $LIVE -eq 0 ]]; then
+    echo "Simulação apenas. Nada foi alterado no servidor."
+    echo "Confira a configuração privada e execute novamente com --live."
+  else
+    echo "PWA atualizada a partir do commit ${COMMIT}. Instalação do WebTrees, banco e mídia preservados."
+    echo "Acesse https://familia.lisandromelo.com.br/pwa/ com uma sessão de gestor."
+    echo "Se a conexão não funcionar, confira a ativação dos dois módulos, a árvore e os XREFs configurados."
+  fi
+  exit 0
+fi
+
 mapfile -t BEFORE < <("${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && stat -c '%n %s' data/config.ini.php && readlink data/media || true")
 
 rsync_common=(
@@ -72,6 +147,7 @@ rsync_common=(
   --exclude=/vendor/
   --exclude=/docker/
   --exclude=/scripts/
+  --exclude=/modules_v4/melo-pwa/
   --exclude=/node_modules/
   --exclude=/AGENTS.md
   --exclude=/deploy.sh
@@ -85,7 +161,7 @@ rsync_common=(
 )
 
 show_changes() {
-  grep -E '^(\*|[<c])' "$1" || true
+  grep -E '^(\*|[<>c.])' "$1" || true
 }
 
 if [[ $LIVE -eq 0 ]]; then
