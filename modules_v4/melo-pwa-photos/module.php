@@ -36,6 +36,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     private const SESSION_KEY = 'melo-pwa-photos-v2';
     private const MAX_FILES = 5000;
     private const MAX_PER_PERSON = 100;
+    private const COVER_VARIANTS = 8;
     private const SIZES = [
         'avatar' => [120, 120, 'crop'],
         'thumb'  => [400, 300, 'contain'],
@@ -45,7 +46,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     public function title(): string { return 'Família Melo — fotografias da PWA'; }
     public function description(): string { return 'Fotografias autorizadas do recorte genealógico para gestores e visitantes habilitados.'; }
     public function customModuleAuthorName(): string { return 'Família Melo'; }
-    public function customModuleVersion(): string { return '1.3.0'; }
+    public function customModuleVersion(): string { return '1.4.0'; }
     public function customModuleLatestVersionUrl(): string { return ''; }
     public function customModuleSupportUrl(): string { return ''; }
     public function isEnabledByDefault(): bool { return true; }
@@ -203,6 +204,13 @@ return new class extends AbstractModule implements ModuleCustomInterface {
             || !is_array($session['allowed'] ?? null)) {
             return $this->response(403, 'Capa indisponível.');
         }
+        // A small fixed set of variants prevents unbounded cache generation.
+        // Only the order changes; every portrait is still authorized below.
+        $variantParam = $request->getQueryParams()['variant'] ?? '0';
+        if (!is_string($variantParam) || !preg_match('/^[0-7]$/D', $variantParam)) {
+            return $this->response(400, 'Variação de capa inválida.');
+        }
+        $variant = (int) $variantParam;
         if (!function_exists('imagetypes')) return $this->response(503, 'GD indisponível.');
         $webp = function_exists('imagewebp') && (imagetypes() & IMG_WEBP);
         if (!$webp && !function_exists('imagejpeg')) return $this->response(503, 'Formato de imagem indisponível.');
@@ -217,6 +225,15 @@ return new class extends AbstractModule implements ModuleCustomInterface {
             hash('sha256', $day . ':' . $tree->name() . ':' . $a),
             hash('sha256', $day . ':' . $tree->name() . ':' . $b)
         ));
+        // Rotate the day's deterministic order to start on different people.
+        // With fewer than eight candidates the client cycles fewer variants.
+        $population = count($portraits);
+        $variants = min(self::COVER_VARIANTS, $population);
+        if ($variants < 2) return $this->response(404, 'Capa indisponível.');
+        $offset = intdiv(($variant % $variants) * $population, $variants);
+        if ($offset > 0) {
+            $portraits = array_slice($portraits, $offset, null, true) + array_slice($portraits, 0, $offset, true);
+        }
         $selected = [];
         $fingerprints = [];
         $seen = [];
@@ -311,7 +328,10 @@ return new class extends AbstractModule implements ModuleCustomInterface {
                 $tree->name(), $session['scope'], $day, $watermark, $webp, $fingerprints,
             ]));
             $bytes = Registry::cache()->file()->remember($key, $build, 86400);
-            if (is_string($bytes) && $bytes !== '') return $this->response(200, $bytes, $webp ? 'image/webp' : 'image/jpeg');
+            if (is_string($bytes) && $bytes !== '') {
+                return $this->response(200, $bytes, $webp ? 'image/webp' : 'image/jpeg')
+                    ->withHeader('X-Melo-Cover-Variants', (string) $variants);
+            }
         } catch (\Throwable) {
             // Nothing private is exposed if the cache or an image fails.
         }

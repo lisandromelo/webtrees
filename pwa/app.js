@@ -10,7 +10,8 @@ const state={page:'home',personId:'a1',me:readLocal('melo.me',null),treeId:'a1',
 let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
 let entryStep=null,entryError="";
-let coverBlobUrl=null,coverRequest=null;
+let coverBlobUrl=null,coverRequest=null,coverVariant=0,coverVariants=8;
+const MAX_COVER_VARIANTS=8;
 const isReal=()=>!!realSource;
 const spouses=p=>p?.spouses??(p?.spouse?[p.spouse]:[]);
 const genKey=p=>p.gen??-999;
@@ -186,33 +187,59 @@ function clearCover(){
  if(coverRequest)coverRequest.abort();
  coverRequest=null;
  if(coverBlobUrl)URL.revokeObjectURL(coverBlobUrl);
- coverBlobUrl=null;
+ coverBlobUrl=null;coverVariant=0;coverVariants=MAX_COVER_VARIANTS;
 }
 function paintCover(){
  const hero=document.querySelector('.hero-img');
  if(!hero)return;
  if(coverBlobUrl&&realSource?.coverUrl){
-  hero.innerHTML='<img class="hero-mosaic" src="'+esc(coverBlobUrl)+'" alt="Mosaico de fotografias da Família Melo" decoding="async">';
+  const hadFocus=document.activeElement?.dataset?.action==='shuffle-cover';
+  hero.setAttribute('role','group');
+  hero.setAttribute('aria-label','Capa da Família Melo');
+  hero.innerHTML='<img class="hero-mosaic" src="'+esc(coverBlobUrl)+'" alt="Mosaico de fotografias da Família Melo" decoding="async">'+
+   '<button type="button" class="cover-shuffle" data-action="shuffle-cover" aria-label="Trocar mosaico"'+(coverRequest?' aria-busy="true" aria-disabled="true"':'')+'>'+icon('refresh')+'<span>'+(coverRequest?'Gerando…':'Trocar mosaico')+'</span></button>';
   hero.classList.add('has-mosaic');
-  hero.setAttribute('aria-label','Mosaico de fotografias da Família Melo');
+  if(hadFocus)hero.querySelector?.('[data-action="shuffle-cover"]')?.focus({preventScroll:true});
  }
 }
-function loadCover(){
+function loadCover(shuffle=false){
  const source=realSource;
  if(!source?.coverUrl)return;
- if(coverBlobUrl){paintCover();return}
- if(source.coverAttempted)return;
+ if(shuffle){
+  if(!coverBlobUrl||coverRequest)return;
+ }else{
+  if(coverBlobUrl){paintCover();return}
+  if(source.coverAttempted)return;
+ }
  source.coverAttempted=true;
+ const variant=shuffle?(coverVariant+1)%coverVariants:0;
  const controller=new AbortController();coverRequest=controller;
- const timer=setTimeout(()=>controller.abort(),12000);
- fetch(new URL(source.coverUrl),{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal})
+ if(shuffle&&state.page==='home')paintCover();
+ const timer=setTimeout(()=>controller.abort(),12000),endpoint=new URL(source.coverUrl);
+ if(variant!==0)endpoint.searchParams.set('variant',String(variant));
+ let succeeded=false;
+ fetch(endpoint,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal})
   .then(async response=>{
    if(!response.ok||!['image/webp','image/jpeg'].includes(response.headers.get('Content-Type')?.split(';')[0]))return;
    const blob=await response.blob();
    if(realSource!==source||controller.signal.aborted||blob.size===0||blob.size>200*1024)return;
-   coverBlobUrl=URL.createObjectURL(blob);
-   if(state.page==='home'&&!entryStep)paintCover();
-  }).catch(()=>{}).finally(()=>{clearTimeout(timer);if(coverRequest===controller)coverRequest=null});
+   const count=Number(response.headers.get('X-Melo-Cover-Variants'));
+   if(Number.isInteger(count)&&count>=2&&count<=MAX_COVER_VARIANTS)coverVariants=count;
+   const previous=coverBlobUrl;
+   coverBlobUrl=URL.createObjectURL(blob);coverVariant=variant;
+   if(previous)URL.revokeObjectURL(previous);
+   succeeded=true;
+  }).catch(()=>{}).finally(()=>{
+   clearTimeout(timer);
+   // A replaced data source must not repaint or show an obsolete error.
+   if(coverRequest!==controller)return;
+   coverRequest=null;
+   if(realSource!==source)return;
+   if(state.page==='home'&&!entryStep){
+    if(coverBlobUrl)paintCover();
+    if(shuffle&&!succeeded)toast('Não foi possível trocar o mosaico. Tente novamente.');
+   }
+  });
 }
 function homeView(){
  const me=get(state.me);
@@ -774,6 +801,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'tree-mode':state.treeMode=d.mode;render();break;
  case 'zoom':zoomTree(treeViewport(),state.zoom+Number(d.delta));break;
  case 'reset-zoom':if(zoomTree(treeViewport(),1))centerTree();break;
+ case 'shuffle-cover':loadCover(true);break;
  case 'identify':identify();break;
  case 'identify-demo':identify(true);break;
  case 'retry-entry':if(entryStep==='error')connectAtEntry();break;

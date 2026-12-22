@@ -37,3 +37,7 @@ A imagem tem 768 × 512 px, com máximo de 200 KiB. Prefere WebP e utiliza JPEG 
 - Entrar como visitante autorizado; confirmar a capa; sem sessão ou após revogar o convite, a rota deve retornar 403. Conferir que mídia privada não aparece mesmo após cache ter sido gerado.
 - Testar ausência de fotos e desativação do módulo: a ilustração deve permanecer. Testar voltar da árvore ao início e verificar que a mesma sessão não baixa a capa novamente.
 - Não exige alteração no banco nem cron. O primeiro acesso autorizado do dia gera sob demanda. Antes de publicar, validar na instalação real.
+
+### Trocar mosaico (1.4.0)
+
+O botão **Trocar mosaico** solicita uma seleção alternativa sem recarregar o GEDCOM. Cada dia oferece até oito variações determinísticas, calculadas a partir da mesma ordem diária e reutilizadas no cache privado. Com poucos retratos disponíveis, existem menos variações e pode haver repetição. O servidor aceita apenas os índices 0–7, revalida a sessão e as imagens em cada solicitação, e mantém o mesmo limite de tamanho. O navegador conserva apenas o mosaico atual na memória. Se a solicitação falhar, a foto anterior permanece na tela.

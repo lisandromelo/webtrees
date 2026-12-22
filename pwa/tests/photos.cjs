@@ -27,8 +27,8 @@ const fixture=`0 HEAD
 1 CHIL @I3@
 0 TRLR
 `;
-function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatus=404,coverType="image/jpeg"}={}){
- const calls=[],listeners={},elements=new Map();let writes=0;
+function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatus=404,coverType="image/jpeg",coverVariants=3}={}){
+ const calls=[],variants=[],listeners={},elements=new Map();let writes=0;
  function element(id){if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',disabled:false,value:'',open:false,classList:{add(){},remove(){},toggle(){}},focus(){},setAttribute(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false}});return elements.get(id);}
  const ctx={URL,TextDecoder,Uint8Array,AbortController,setTimeout,clearTimeout,requestAnimationFrame(){},console,
   document:{querySelector:element,querySelectorAll:()=>[],addEventListener(type,fn){listeners[type]=fn}},
@@ -38,13 +38,16 @@ function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatu
   fetch:async(url,options)=>{
    assert.equal(url.origin,'http://localhost');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const route=url.searchParams.get('route');calls.push(route);
-   if(route.includes('/cover/'))return {status:coverStatus,ok:coverStatus===200,headers:{get:()=>coverType},blob:async()=>new Blob(['cover fixture'],{type:coverType})};
+   if(route.includes('/cover/')){
+    const variant=Number(url.searchParams.get('variant')||0);variants.push(variant);
+    return {status:coverStatus,ok:coverStatus===200,headers:{get:key=>key==='X-Melo-Cover-Variants'?String(coverVariants):coverType},blob:async()=>new Blob(['cover fixture '+variant],{type:coverType})};
+   }
    const companion=route.includes('_melo-pwa-photos_'),n=companion?photoStatus:status;
    return {status:n,ok:n===200,headers:{get:key=>key==='X-Melo-Photos'?(companion&&header&&n===200?'1':null):n===200?'text/x-gedcom':'text/plain'},arrayBuffer:async()=>new TextEncoder().encode(gedcom).buffer};
   }
  };
  vm.createContext(ctx);vm.runInContext(code,ctx);ctx.fixture=gedcom;
- return {run:x=>vm.runInContext(x,ctx),calls,element,listeners,writes:()=>writes};
+ return {run:x=>vm.runInContext(x,ctx),calls,variants,element,listeners,writes:()=>writes,setCoverStatus:s=>coverStatus=s};
 }
 (async()=>{
  const a=setup();
@@ -109,7 +112,24 @@ function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatu
  assert.match(cover.element('.hero-img').innerHTML,/hero-mosaic/);
  cover.run('navTo("people");navTo("home")');
  assert.equal(cover.calls.filter(x=>x.includes('/cover/')).length,1);
- cover.run('restoreDemo()');assert.equal(cover.run('coverBlobUrl'),null);
+ assert.match(cover.element('.hero-img').innerHTML,/data-action="shuffle-cover"/);
+ const oldCover=cover.run('coverBlobUrl');
+ const shuffle=()=>cover.listeners.click({target:{closest:()=>({dataset:{action:'shuffle-cover'}})}});
+ shuffle();shuffle();await new Promise(r=>setImmediate(r));
+ assert.deepEqual(cover.variants,[0,1]);
+ assert.notEqual(cover.run('coverBlobUrl'),oldCover);
+ assert.equal(cover.run('coverVariant'),1);
+ assert.equal(cover.run('coverVariants'),3);
+ assert.equal(cover.calls.filter(x=>x.includes('/gedcom/')).length,1);
+ shuffle();await new Promise(r=>setImmediate(r));assert.equal(cover.run('coverVariant'),2);
+ shuffle();await new Promise(r=>setImmediate(r));assert.equal(cover.run('coverVariant'),0);
+ assert.deepEqual(cover.variants,[0,1,2,0]);
+ const currentCover=cover.run('coverBlobUrl');
+ cover.setCoverStatus(503);shuffle();await new Promise(r=>setImmediate(r));
+ assert.equal(cover.run('coverBlobUrl'),currentCover);assert.equal(cover.run('coverVariant'),0);
+ assert.match(cover.element('#toast').textContent,/Não foi possível trocar o mosaico/);
+ cover.setCoverStatus(200);shuffle();await new Promise(r=>setImmediate(r));assert.equal(cover.run('coverVariant'),1);
+ cover.run('restoreDemo()');assert.equal(cover.run('coverBlobUrl'),null);assert.equal(cover.run('coverVariant'),0);
  const failedCover=setup({gedcom:linkedFixture});await failedCover.run('init()');
  failedCover.run('finishEntry(true)');await new Promise(r=>setImmediate(r));
  assert.equal(failedCover.run('coverBlobUrl'),null);
@@ -122,5 +142,5 @@ function setup({status=200,photoStatus=200,header=true,gedcom=fixture,coverStatu
  // Offline assets must never include photo endpoints or private tokens.
  const assets=vm.runInNewContext(fs.readFileSync(path.join(root,'sw.js'),'utf8')+';ASSETS',{self:{addEventListener(){}}});
  assert(!assets.some(x=>x.includes('index.php')||x.includes('token=')));
- console.log('Fotos: origem única, tokens autorizados, imagens na árvore e perfil, galeria, ampliação, fallback, privacidade da importação, pessoas vinculadas à mesma foto e acesso aos perfis.');
+ console.log('Fotos: origem única, tokens autorizados, imagens na árvore e perfil, galeria, ampliação, fallback, privacidade da importação, pessoas vinculadas à mesma foto, acesso aos perfis e troca de mosaico (limite, repetição, falha e descarte).');
 })().catch(err=>{console.error(err);process.exitCode=1});
