@@ -43,7 +43,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     public function title(): string { return 'Família Melo — fotografias da PWA (teste)'; }
     public function description(): string { return 'Fotografias autorizadas do recorte genealógico, somente para gestores.'; }
     public function customModuleAuthorName(): string { return 'Família Melo'; }
-    public function customModuleVersion(): string { return '1.0.0'; }
+    public function customModuleVersion(): string { return '1.1.0'; }
     public function customModuleLatestVersionUrl(): string { return ''; }
     public function customModuleSupportUrl(): string { return ''; }
     public function isEnabledByDefault(): bool { return true; }
@@ -150,6 +150,11 @@ return new class extends AbstractModule implements ModuleCustomInterface {
                                 $token = hash_hmac('sha256', serialize([$personId, $mediaId, $factId]), $secret);
                                 $allowed[$token] = [$personId, $mediaId, $factId];
                                 $out[] = '1 _MELO_PHOTO ' . $token;
+                                // A shared opaque group identifies the same local file,
+                                // even if it is linked by different OBJE records.
+                                // Only explicitly linked, visible people enter this list.
+                                $group = hash_hmac('sha256', serialize(['photo-group', $file->filename()]), $secret);
+                                $out[] = '2 _MELO_GROUP ' . $group;
                                 if (count($seen) >= self::MAX_PER_PERSON || count($allowed) >= self::MAX_FILES) break;
                             }
                         }

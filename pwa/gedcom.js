@@ -50,7 +50,22 @@ const Gedcom = (() => {
       const deceased=r.lines.some((l,i)=>l.level===1&&l.tag==='DEAT'&&!privateFact(r.lines,i)&&(l.value==='Y'||r.lines[i+1]?.level>1));
       // Minimize disclosure: years of people not explicitly marked deceased are not projected.
       const p={id:'g'+(persons.length+1),name,gender:r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='F'?'F':r.lines.find(l=>l.level===1&&l.tag==='SEX')?.value==='M'?'M':'U',birth:deceased?eventYear('BIRT'):null,death:deceased?death:null,deceased,parents:[],spouses:[],familyUnits:[],gen:1};
-      if(allowPhotoTokens)p.photoTokens=unique(r.lines.filter((l,i)=>l.level===1&&l.tag==='_MELO_PHOTO'&&!privateFact(r.lines,i)&&/^[a-f0-9]{64}$/.test(l.value)).map(l=>l.value)).slice(0,100);
+      if(allowPhotoTokens){
+        p.photoTokens=[];p.photoGroups={};
+        for(let i=0;i<r.lines.length&&p.photoTokens.length<100;i++){
+          const l=r.lines[i];
+          if(l.level!==1||l.tag!=='_MELO_PHOTO'||privateFact(r.lines,i)||!/^[a-f0-9]{64}$/.test(l.value)||p.photoTokens.includes(l.value))continue;
+          p.photoTokens.push(l.value);
+          // Additional opaque metadata is accepted only from the trusted live
+          // connector. Older connectors still return the original photo token.
+          for(let j=i+1;j<r.lines.length&&r.lines[j].level>1;j++){
+            const g=r.lines[j];
+            if(g.level===2&&g.tag==='_MELO_GROUP'&&/^[a-f0-9]{64}$/.test(g.value)&&!privateFact(r.lines,j)){
+              p.photoGroups[l.value]=g.value;break;
+            }
+          }
+        }
+      }
       map.set(r.xref,p);persons.push(p);
     }
     if(!persons.length)throw Error('Nenhuma pessoa visível encontrada. Confira as opções de privacidade da exportação.');

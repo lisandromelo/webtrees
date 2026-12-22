@@ -27,7 +27,7 @@ const fixture=`0 HEAD
 1 CHIL @I3@
 0 TRLR
 `;
-function setup({status=200,photoStatus=200,header=true}={}){
+function setup({status=200,photoStatus=200,header=true,gedcom=fixture}={}){
  const calls=[],listeners={},elements=new Map();let writes=0;
  function element(id){if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',disabled:false,value:'',open:false,classList:{add(){},remove(){},toggle(){}},focus(){},setAttribute(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false}});return elements.get(id);}
  const ctx={URL,TextDecoder,Uint8Array,AbortController,setTimeout,clearTimeout,requestAnimationFrame(){},console,
@@ -39,10 +39,10 @@ function setup({status=200,photoStatus=200,header=true}={}){
    assert.equal(url.origin,'http://localhost');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const route=url.searchParams.get('route');calls.push(route);
    const companion=route.includes('_melo-pwa-photos_'),n=companion?photoStatus:status;
-   return {status:n,ok:n===200,headers:{get:key=>key==='X-Melo-Photos'?(companion&&header&&n===200?'1':null):n===200?'text/x-gedcom':'text/plain'},arrayBuffer:async()=>new TextEncoder().encode(fixture).buffer};
+   return {status:n,ok:n===200,headers:{get:key=>key==='X-Melo-Photos'?(companion&&header&&n===200?'1':null):n===200?'text/x-gedcom':'text/plain'},arrayBuffer:async()=>new TextEncoder().encode(gedcom).buffer};
   }
  };
- vm.createContext(ctx);vm.runInContext(code,ctx);ctx.fixture=fixture;
+ vm.createContext(ctx);vm.runInContext(code,ctx);ctx.fixture=gedcom;
  return {run:x=>vm.runInContext(x,ctx),calls,element,listeners,writes:()=>writes};
 }
 (async()=>{
@@ -72,6 +72,33 @@ function setup({status=200,photoStatus=200,header=true}={}){
  a.run('viewPhoto(people[0].id,1)');
  assert.match(a.element('#dialog').innerHTML,/Foto 2 de 2/);
  assert.equal(a.writes(),0);
+ // Two explicitly linked people may use different access tokens for the same file.
+ const group='d'.repeat(64),separate='e'.repeat(64),other='f'.repeat(64);
+ const linkedFixture=fixture
+  .replace('1 _MELO_PHOTO '+tokenA,'1 _MELO_PHOTO '+tokenA+'\n2 _MELO_GROUP '+group)
+  .replace('1 _MELO_PHOTO '+tokenB,'1 _MELO_PHOTO '+tokenB+'\n2 _MELO_GROUP '+separate)
+  .replace('1 NAME Paulo /Exemplo/','1 NAME Paulo /Exemplo/\n1 _MELO_PHOTO '+other+'\n2 _MELO_GROUP '+group)
+  .replace('1 NAME Filha /Exemplo/','1 NAME Filha /Exemplo/\n1 _MELO_PHOTO '+tokenC+'\n2 _MELO_GROUP '+group+'\n2 RESN privacy');
+ const shared=setup({gedcom:linkedFixture});await shared.run('init()');
+ assert.equal(shared.run('people[0].photos[0].group'),group);
+ assert.equal(shared.run('people[1].photos[0].group'),group);
+ assert.notEqual(shared.run('people[0].photos[0].large'),shared.run('people[1].photos[0].large'));
+ assert.equal(shared.run('people[2].photos.length'),0);
+ assert.equal(shared.run('people[0].photoGroups'),undefined);
+ assert.equal(shared.run('Gedcom.parse(fixture).persons[0].photoGroups'),undefined);
+ assert.equal(shared.run('photoLinkedPeople(people[0],people[0].photos[0]).map(p=>p.name).join("|")'),'Ana Exemplo|Paulo Exemplo');
+ assert.equal(shared.run('photoLinkedPeople(people[0],people[0].photos[1]).map(p=>p.name).join("|")'),'Ana Exemplo');
+ shared.run('finishEntry(true);viewPhoto(people[0].id,0)');
+ assert.match(shared.element('#dialog').innerHTML,/Pessoas na foto/);
+ assert.match(shared.element('#dialog').innerHTML,/2 pessoas/);
+ assert.match(shared.element('#dialog').innerHTML,/Ver perfil de Paulo Exemplo/);
+ assert.doesNotMatch(shared.element('#dialog').innerHTML,/Ver perfil de Filha Exemplo/);
+ shared.listeners.click({target:{closest:()=>({dataset:{action:'profile',id:shared.run('people[1].id')},disabled:false})}});
+ assert.equal(shared.run('state.page'),'profile');assert.equal(shared.run('state.personId'),shared.run('people[1].id'));
+ assert.equal(shared.element('#dialog').open,false);
+ shared.run('viewPhoto(people[0].id,1)');
+ assert.match(shared.element('#dialog').innerHTML,/1 pessoa/);
+ assert.doesNotMatch(shared.element('#dialog').innerHTML,/Ver perfil de Paulo Exemplo/);
  // Missing module, stale old server response, and a denied session.
  const old=setup({photoStatus:404});await old.run('init()');assert.equal(old.calls.length,2);assert.equal(old.run('realSource.photoStatus'),'unavailable');assert.equal(old.run('personPhotos(people[0]).length'),0);
  const noHeader=setup({header:false});await noHeader.run('init()');assert.equal(noHeader.calls.length,2);assert.equal(noHeader.run('personPhotos(people[0]).length'),0);
@@ -80,5 +107,5 @@ function setup({status=200,photoStatus=200,header=true}={}){
  // Offline assets must never include photo endpoints or private tokens.
  const assets=vm.runInNewContext(fs.readFileSync(path.join(root,'sw.js'),'utf8')+';ASSETS',{self:{addEventListener(){}}});
  assert(!assets.some(x=>x.includes('index.php')||x.includes('token=')));
- console.log('Fotos: origem única, tokens autorizados, imagens na árvore e perfil, galeria, ampliação, fallback, privacidade da importação e ausência de persistência.');
+ console.log('Fotos: origem única, tokens autorizados, imagens na árvore e perfil, galeria, ampliação, fallback, privacidade da importação, pessoas vinculadas à mesma foto e acesso aos perfis.');
 })().catch(err=>{console.error(err);process.exitCode=1});

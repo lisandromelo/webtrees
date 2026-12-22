@@ -41,10 +41,21 @@ function profilePhotos(p){
  if(!photos.length)return '';
  return '<section class="panel profile-photos section"><div class="section-head"><h2>Fotografias</h2><span class="sub">'+photos.length+' '+(photos.length===1?'foto':'fotos')+'</span></div><div class="photo-grid">'+photos.map((photo,i)=>photoCard(p,i)).join('')+'</div></section>';
 }
+function photoLinkedPeople(owner,photo){
+ // The server emits a common opaque identifier only for the same file.
+ // Never infer identity from a name, image content, or visual similarity.
+ if(!photo.group)return [owner];
+ return people.filter(person=>person.id===owner.id||personPhotos(person).some(item=>item.group===photo.group)).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+}
+function photoPeopleSection(owner,photo){
+ const linked=photoLinkedPeople(owner,photo);
+ return '<section class="photo-people" aria-labelledby="photo-people-title"><div class="section-head"><h3 id="photo-people-title">Pessoas na foto</h3><span class="sub">'+linked.length+' '+(linked.length===1?'pessoa':'pessoas')+'</span></div>'+
+ '<p class="sub">'+(photo.group?'Pessoas vinculadas a esta mídia no WebTrees.':'Somente o vínculo deste perfil está disponível.')+'</p><div class="photo-people-list">'+linked.map(person=>'<button type="button" class="photo-person" data-action="profile" data-id="'+esc(person.id)+'" aria-label="'+esc('Ver perfil de '+person.name)+'">'+esc(person.name)+icon('chevron')+'</button>').join('')+'</div></section>';
+}
 function viewPhoto(id,index){
  const p=get(id),photos=personPhotos(p),photo=photos[index];
  if(!p||!Number.isInteger(index)||!photo)return;
- dialog(p.name,photoFrame(photo.large,'Fotografia de '+p.name,true)+photoZoomControls()+'<div class="photo-viewer-nav">'+btn('Anterior','view-photo','data-id="'+esc(id)+'" data-i="'+(index-1)+'" '+(index===0?'disabled':''),'btn secondary small')+'<span class="sub">Foto '+(index+1)+' de '+photos.length+'</span>'+btn('Próxima','view-photo','data-id="'+esc(id)+'" data-i="'+(index+1)+'" '+(index===photos.length-1?'disabled':''),'btn secondary small')+'</div>');
+ dialog(p.name,photoFrame(photo.large,'Fotografia de '+p.name,true)+photoZoomControls()+'<div class="photo-viewer-nav">'+btn('Anterior','view-photo','data-id="'+esc(id)+'" data-i="'+(index-1)+'" '+(index===0?'disabled':''),'btn secondary small')+'<span class="sub">Foto '+(index+1)+' de '+photos.length+'</span>'+btn('Próxima','view-photo','data-id="'+esc(id)+'" data-i="'+(index+1)+'" '+(index===photos.length-1?'disabled':''),'btn secondary small')+'</div>'+photoPeopleSection(p,photo));
 }
 // A viewer's transform is local to its DOM frame. Opening another photo
 // creates a fresh frame with the original fitted view; nothing is persisted.
@@ -483,14 +494,14 @@ function photoEndpoint(base,action){
 function attachPhotos(result,endpoint){
  for(const p of result.people){
   p.photos=(p.photoTokens||[]).map(token=>{
-   const urls={};
+   const urls={group:p.photoGroups?.[token]||null};
    for(const size of ['avatar','thumb','large']){
     const url=new URL(endpoint.href);url.searchParams.set('token',token);url.searchParams.set('size',size);
     urls[size]=url.href;
    }
    return urls;
   });
-  delete p.photoTokens;
+  delete p.photoTokens;delete p.photoGroups;
  }
  result.photoStatus='available';return result;
 }
