@@ -26,11 +26,11 @@ const first=p=>p?.name.split(' ')[0]||'';
 const years=p=>p.death?(p.birth?p.birth+' – '+p.death:'Falec. '+p.death):p.birth?'Nasc. '+p.birth:p.deceased?'Falecido(a)':'Datas não exibidas';
 const personPhotos=p=>Array.isArray(p?.photos)?p.photos:[];
 function photoImage(src,alt='',lazy=true){
- return '<img data-photo-image src="'+esc(src)+'" alt="'+esc(alt)+'" referrerpolicy="no-referrer" decoding="async"'+(lazy?' loading="lazy"':'')+'>';
+ return '<img data-photo-image src="'+esc(src)+'" alt="'+esc(alt)+'" referrerpolicy="no-referrer" decoding="async" draggable="false"'+(lazy?' loading="lazy"':'')+'>';
 }
 const avatar=p=>p?'<span class="avatar '+(p.gender==='F'?'f':'')+' '+(p.gen===1?'g1':'')+'"><span class="avatar-initials">'+esc(initials(p))+'</span>'+(personPhotos(p).length?photoImage(personPhotos(p)[0].avatar):'')+'</span>':'<span class="avatar">'+icon('user')+'</span>';
 function photoFrame(src,alt='',large=false){
- return '<span class="photo-frame'+(large?' photo-frame-large':'')+'"><span class="photo-placeholder">'+icon('photo')+'<span>Carregando fotografia…</span></span>'+photoImage(src,alt,!large)+'</span>';
+ return '<span class="photo-frame'+(large?' photo-frame-large':'')+'"'+(large?' data-photo-zoom-frame tabindex="0" role="region" aria-label="Fotografia ampliada; use os botões de zoom ou faça o gesto de pinça"':'')+'><span class="photo-placeholder">'+icon('photo')+'<span>Carregando fotografia…</span></span>'+photoImage(src,alt,!large)+'</span>';
 }
 function photoCard(p,i,showName=false){
  const photo=personPhotos(p)[i];
@@ -44,8 +44,111 @@ function profilePhotos(p){
 function viewPhoto(id,index){
  const p=get(id),photos=personPhotos(p),photo=photos[index];
  if(!p||!Number.isInteger(index)||!photo)return;
- dialog(p.name,photoFrame(photo.large,'Fotografia de '+p.name,true)+'<div class="photo-viewer-nav">'+btn('Anterior','view-photo','data-id="'+esc(id)+'" data-i="'+(index-1)+'" '+(index===0?'disabled':''),'btn secondary small')+'<span class="sub">Foto '+(index+1)+' de '+photos.length+'</span>'+btn('Próxima','view-photo','data-id="'+esc(id)+'" data-i="'+(index+1)+'" '+(index===photos.length-1?'disabled':''),'btn secondary small')+'</div>');
+ dialog(p.name,photoFrame(photo.large,'Fotografia de '+p.name,true)+photoZoomControls()+'<div class="photo-viewer-nav">'+btn('Anterior','view-photo','data-id="'+esc(id)+'" data-i="'+(index-1)+'" '+(index===0?'disabled':''),'btn secondary small')+'<span class="sub">Foto '+(index+1)+' de '+photos.length+'</span>'+btn('Próxima','view-photo','data-id="'+esc(id)+'" data-i="'+(index+1)+'" '+(index===photos.length-1?'disabled':''),'btn secondary small')+'</div>');
 }
+// A viewer's transform is local to its DOM frame. Opening another photo
+// creates a fresh frame with the original fitted view; nothing is persisted.
+const photoZoomLevels=new WeakMap();
+const PHOTO_ZOOM_MAX=4;
+function photoZoomControls(){
+ return '<div class="photo-zoom-tools" role="group" aria-label="Zoom da fotografia">'+
+ '<button class="icon-button" type="button" data-action="photo-zoom" data-step="-0.25" aria-label="Diminuir zoom" disabled>'+icon('minus')+'</button>'+
+ '<output class="photo-zoom-value" aria-live="polite">100%</output>'+
+ '<button class="icon-button" type="button" data-action="photo-zoom" data-step="0.25" aria-label="Aumentar zoom" disabled>'+icon('plus')+'</button>'+
+ '<button class="icon-button" type="button" data-action="photo-zoom-reset" aria-label="Restaurar tamanho original" title="Restaurar tamanho original" disabled>'+icon('refresh')+'</button></div>';
+}
+function photoZoomState(frame){
+ if(!photoZoomLevels.has(frame))photoZoomLevels.set(frame,{scale:1,x:0,y:0,pointers:new Map()});
+ return photoZoomLevels.get(frame);
+}
+function photoZoomImage(frame){
+ const img=frame?.querySelector?.('img[data-photo-image]');
+ return img?.naturalWidth&&img?.naturalHeight&&frame.clientWidth&&frame.clientHeight?img:null;
+}
+function updatePhotoZoom(frame){
+ const img=photoZoomImage(frame);if(!img)return;
+ const z=photoZoomState(frame),w=frame.clientWidth,h=frame.clientHeight;
+ const fit=Math.min(w/img.naturalWidth,h/img.naturalHeight);
+ const maxX=Math.max(0,(img.naturalWidth*fit*z.scale-w)/2),maxY=Math.max(0,(img.naturalHeight*fit*z.scale-h)/2);
+ z.x=Math.max(-maxX,Math.min(maxX,z.x));z.y=Math.max(-maxY,Math.min(maxY,z.y));
+ img.style.transform='translate('+z.x+'px,'+z.y+'px) scale('+z.scale+')';
+ frame.classList.toggle('is-zoomed',z.scale>1);
+ const dialogEl=frame.closest('dialog');
+ if(dialogEl){
+  dialogEl.querySelector('.photo-zoom-value').textContent=Math.round(z.scale*100)+'%';
+  dialogEl.querySelector('[data-action="photo-zoom"][data-step="-0.25"]').disabled=z.scale<=1;
+  dialogEl.querySelector('[data-action="photo-zoom"][data-step="0.25"]').disabled=z.scale>=PHOTO_ZOOM_MAX;
+  dialogEl.querySelector('[data-action="photo-zoom-reset"]').disabled=z.scale<=1;
+ }
+}
+function zoomPhoto(frame,scale,anchorX=0,anchorY=0,shiftX=0,shiftY=0){
+ if(!photoZoomImage(frame)||!Number.isFinite(scale))return;
+ const z=photoZoomState(frame),next=Math.max(1,Math.min(PHOTO_ZOOM_MAX,scale)),ratio=next/z.scale;
+ z.x=anchorX+(z.x-anchorX)*ratio+shiftX;z.y=anchorY+(z.y-anchorY)*ratio+shiftY;z.scale=next;
+ if(next===1){z.x=0;z.y=0}
+ updatePhotoZoom(frame);
+}
+function panPhoto(frame,dx,dy){
+ if(!photoZoomImage(frame))return;
+ const z=photoZoomState(frame);z.x+=dx;z.y+=dy;updatePhotoZoom(frame);
+}
+function photoAnchor(frame,x,y){
+ const rect=frame.getBoundingClientRect();
+ return {x:x-rect.left-rect.width/2,y:y-rect.top-rect.height/2};
+}
+function activePhotoFrame(){return document.querySelector('#dialog [data-photo-zoom-frame]')}
+function photoFrameFromEvent(e){return e.target.closest?.('[data-photo-zoom-frame]')}
+function midpoint(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+function pointerDistance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+document.addEventListener('wheel',e=>{
+ const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame)||!e.deltaY)return;
+ e.preventDefault();
+ const anchor=photoAnchor(frame,e.clientX,e.clientY),factor=Math.exp(-e.deltaY*(e.deltaMode===1?.05:e.deltaMode===2?.6:.002));
+ zoomPhoto(frame,photoZoomState(frame).scale*factor,anchor.x,anchor.y);
+},{passive:false});
+document.addEventListener('dblclick',e=>{
+ const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame))return;
+ const anchor=photoAnchor(frame,e.clientX,e.clientY);
+ zoomPhoto(frame,photoZoomState(frame).scale>1?1:2,anchor.x,anchor.y);
+});
+document.addEventListener('pointerdown',e=>{
+ const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame)||e.button!==0)return;
+ const z=photoZoomState(frame);if(z.pointers.size>=2)return;
+ z.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});frame.setPointerCapture(e.pointerId);
+ if(z.scale>1||z.pointers.size>1)e.preventDefault();
+ frame.classList.toggle('is-dragging',z.scale>1||z.pointers.size>1);
+});
+document.addEventListener('pointermove',e=>{
+ const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame))return;
+ const z=photoZoomState(frame),old=z.pointers.get(e.pointerId);if(!old)return;
+ const before=[...z.pointers.values()],next={x:e.clientX,y:e.clientY};
+ z.pointers.set(e.pointerId,next);
+ if(z.pointers.size===2){
+  const after=[...z.pointers.values()],oldDistance=pointerDistance(...before);
+  if(oldDistance>0){
+   const oldCenter=midpoint(...before),newCenter=midpoint(...after),anchor=photoAnchor(frame,oldCenter.x,oldCenter.y);
+   zoomPhoto(frame,z.scale*pointerDistance(...after)/oldDistance,anchor.x,anchor.y,newCenter.x-oldCenter.x,newCenter.y-oldCenter.y);
+  }
+ }else if(z.scale>1)panPhoto(frame,next.x-old.x,next.y-old.y);
+ frame.classList.toggle('is-dragging',z.scale>1||z.pointers.size>1);
+});
+function endPhotoPointer(e){
+ const frame=photoFrameFromEvent(e);if(!frame||!photoZoomLevels.has(frame))return;
+ const z=photoZoomState(frame);z.pointers.delete(e.pointerId);
+ frame.classList.toggle('is-dragging',z.pointers.size>0&&z.scale>1);
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(event,endPhotoPointer);
+document.addEventListener('keydown',e=>{
+ const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame))return;
+ const z=photoZoomState(frame),directions={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]};
+ if(e.key==='+'||e.key==='=')zoomPhoto(frame,z.scale+.25);
+ else if(e.key==='-')zoomPhoto(frame,z.scale-.25);
+ else if(e.key==='0')zoomPhoto(frame,1);
+ else if(Object.hasOwn(directions,e.key)&&z.scale>1)panPhoto(frame,...directions[e.key]);
+ else return;
+ e.preventDefault();
+});
+window.addEventListener('resize',()=>{const frame=activePhotoFrame();if(photoZoomImage(frame))updatePhotoZoom(frame)});
 const btn=(text,action,extra='',cls='btn',ico='')=>'<button type="button" class="'+cls+'" data-action="'+action+'" '+extra+'>'+(ico?icon(ico):'')+esc(text)+'</button>';
 const navBtn=([key,ico,label],mobile=false)=>'<button class="'+(mobile?'':'nav-item ') +(state.page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+icon(ico)+'<span>'+label+'</span></button>';
 const logo=()=>'<span class="logo-mark">'+icon('leaf')+'</span>';
@@ -548,6 +651,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'find-relation':state.relation=true;render();break;
  case 'swap-relation':[state.a,state.b]=[state.b,state.a];render();break;
  case 'view-photo':viewPhoto(d.id,Number(d.i));break;
+ case 'photo-zoom':{const frame=activePhotoFrame();if(photoZoomImage(frame))zoomPhoto(frame,photoZoomState(frame).scale+Number(d.step));break}
+ case 'photo-zoom-reset':{const frame=activePhotoFrame();if(photoZoomImage(frame))zoomPhoto(frame,1);break}
  case 'memory':{const m=memories.find(x=>x.id===d.id);dialog(m.title,'<img src="'+m.image+'" alt="Fotografia fictícia de família"><p><span class="tag">'+esc(m.kind)+'</span></p><p class="sub">'+esc(m.year)+'</p><p>'+esc(m.description)+'</p>');break}
  case 'answer':if(state.answers.length===state.quizIndex){state.answers.push(Number(d.i));render()}break;
  case 'next-quiz':if(state.answers.length<=state.quizIndex)break;if(state.quizIndex===questions.length-1){state.quizDone=true;state.quizBest=Math.max(state.quizBest,state.answers.filter((a,i)=>a===questions[i].correct).length);if(!isReal())writeLocal('melo.best',state.quizBest)}else state.quizIndex++;render();break;
@@ -566,6 +671,7 @@ document.addEventListener('load',e=>{
  const img=e.target;
  if(!img.matches?.('img[data-photo-image]'))return;
  img.classList.add('is-loaded');img.closest('.photo-frame')?.classList.add('is-loaded');
+ const frame=img.closest('[data-photo-zoom-frame]');if(frame)updatePhotoZoom(frame);
 },true);
 document.addEventListener('error',e=>{
  const img=e.target;
