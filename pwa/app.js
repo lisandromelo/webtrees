@@ -11,8 +11,8 @@ let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
 let entryStep=null,entryError="";
 let treeExpanded=false;
-let entryIdentityMode="name",entryIdentityQuery="",entryTreeBefore=null;
-const selectingIdentityTree=()=>entryStep==="identity"&&entryIdentityMode==="tree";
+let entryIdentityQuery="",entryTreeBefore=null;
+const selectingIdentityTree=()=>entryStep==="identity";
 let coverBlobUrl=null,coverRequest=null,coverVariant=0,coverVariants=8;
 const MAX_COVER_VARIANTS=8;
 const isReal=()=>!!realSource;
@@ -857,22 +857,14 @@ function identityConfirmation(entry=false,inTree=false){
 function identityNote(){
  return '<p class="sub identity-note">'+(isReal()?'A identificação vale apenas nesta sessão. Ela não altera o seu cadastro nem suas permissões no webtrees.':'Você está usando dados fictícios. Uma seleção confirmada nesta demonstração fica somente neste dispositivo.')+'</p>';
 }
-function identityFields(entry=false){
+function identitySearch(entry=false){
  const query=entry?entryIdentityQuery:'';
- return '<label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." value="'+esc(query)+'" autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+identityResults(query)+'</div>'+identityConfirmation(entry)+identityNote();
+ // Keep the graph visible by default; only show name suggestions on input.
+ const results=entry&&!query.trim()?'':identityResults(query);
+ return '<div class="'+(entry?'entry-identity-search':'identity-search')+'"><label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." value="'+esc(query)+'" autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+results+'</div></div>';
 }
-function identityMethods(){
- return '<div class="identity-methods" role="group" aria-label="Forma de identificação">'+
-  ['name','tree'].map(mode=>'<button type="button" id="identity-method-'+mode+'" class="identity-method'+(entryIdentityMode===mode?' active':'')+'" data-action="identity-method" data-mode="'+mode+'" aria-pressed="'+(entryIdentityMode===mode)+'">'+icon(mode==='name'?'search':'tree')+'<span>'+(mode==='name'?'Buscar pelo nome':'Escolher na árvore')+'</span></button>').join('')+'</div>';
-}
-function setEntryIdentityMode(mode){
- if(entryStep!=='identity'||!['name','tree'].includes(mode)||mode===entryIdentityMode)return;
- if(mode==='tree'&&entryTreeBefore===null){
-  entryTreeBefore={treeId:state.treeId,treeMode:state.treeMode,treeSpouses:state.treeSpouses,zoom:state.zoom};
-  Object.assign(state,{treeId:rootPerson().id,treeMode:'desc',treeSpouses:true,zoom:.85});
- }
- entryIdentityMode=mode;treeExpanded=false;render();
- document.querySelector('#identity-method-'+mode)?.focus({preventScroll:true});
+function identityFields(){
+ return identitySearch()+identityConfirmation()+identityNote();
 }
 function renderEntry(){
  const intro='<div class="entry-brand">'+logo()+'<span>Família Melo<small>Nossas raízes</small></span></div>';
@@ -882,23 +874,25 @@ function renderEntry(){
  }else if(entryStep==='error'){
   content='<div class="entry-status">'+icon('info')+'<h1 id="entry-heading" tabindex="-1">Não foi possível carregar a árvore</h1><p role="alert">'+esc(entryError)+'</p><div class="stack">'+btn('Tentar novamente','retry-entry','','btn','refresh')+btn('Explorar a demonstração','demo-entry','','btn secondary')+'</div></div>';
  }else{
-  content='<div class="entry-intro"><span class="entry-person">'+icon('user')+'</span><h1 id="entry-heading" tabindex="-1">Quem é você na árvore?</h1><p>'+(isReal()?'Encontre seu perfil na família para descobrir como você é parente dos demais familiares.':'Escolha um perfil fictício para experimentar os parentescos personalizados.')+'</p></div>'+identityMethods()+(selectingIdentityTree()?'<section class="entry-tree" aria-label="Escolher seu perfil na árvore"><p class="entry-tree-help">Explore os ramos e toque no cartão da pessoa que representa você.</p>'+treeView(true)+'</section>'+identityNote():identityFields(true));
+  content='<div class="entry-intro"><span class="entry-person">'+icon('user')+'</span><h1 id="entry-heading" tabindex="-1">Quem é você na árvore?</h1><p>'+(isReal()?'Encontre seu nome ou toque no seu cartão na árvore.':'Escolha um perfil fictício pelo nome ou pela árvore.')+'</p></div>'+identitySearch(true)+'<section class="entry-tree" aria-labelledby="entry-tree-title"><h2 id="entry-tree-title">'+icon('tree')+'Escolher na árvore</h2>'+treeView(true)+'</section>'+identityNote();
  }
  document.querySelector('#app').innerHTML='<main class="entry-shell" aria-labelledby="entry-heading"><section class="entry-card'+(selectingIdentityTree()?' entry-tree-card':'')+'">'+intro+content+'</section></main>';
- if(entryStep==='identity'){updateIdentityChoice();if(selectingIdentityTree())mountTreeViewport()}
+ if(entryStep==='identity'){updateIdentityChoice();mountTreeViewport()}
 }
 function focusEntryHeading(){
  document.querySelector('#entry-heading')?.focus({preventScroll:true});
 }
 function openIdentityEntry(){
- entryIdentityMode='name';entryIdentityQuery='';entryTreeBefore=null;treeExpanded=false;
+ entryIdentityQuery='';treeExpanded=false;
+ entryTreeBefore={treeId:state.treeId,treeMode:state.treeMode,treeSpouses:state.treeSpouses,zoom:state.zoom};
+ Object.assign(state,{treeId:rootPerson().id,treeMode:'desc',treeSpouses:true,zoom:.85});
  identityChoice=get(state.me)?.id??null;
  entryStep='identity';render();window.scrollTo({top:0,behavior:'instant'});focusEntryHeading();
 }
 function finishEntry(skip=false){
  if(skip){state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null)}
  if(entryTreeBefore)Object.assign(state,entryTreeBefore);
- entryTreeBefore=null;entryIdentityMode='name';entryIdentityQuery='';treeExpanded=false;
+ entryTreeBefore=null;entryIdentityQuery='';treeExpanded=false;
  entryStep=null;identityChoice=null;navTo('home');
 }
 function identify(demoExplicit=false){
@@ -939,9 +933,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'identify-demo':identify(true);break;
  case 'retry-entry':if(entryStep==='error')connectAtEntry();break;
  case 'demo-entry':if(entryStep==='error')openIdentityEntry();break;
- case 'identity-method':setEntryIdentityMode(d.mode);break;
  case 'skip-entry':if(entryStep==='identity')finishEntry(true);break;
- case 'choose-identity':if(get(d.id)){identityChoice=d.id;updateIdentityChoice()}break;
+ case 'choose-identity':if(get(d.id)){
+  identityChoice=d.id;updateIdentityChoice();
+  if(entryStep==='identity')document.querySelector('.identity-tree-footer')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+ }break;
  case 'confirm-identity':{if(!setIdentity(identityChoice)){toast('Escolha uma pessoa.');break}if(entryStep==='identity')finishEntry();else{closeDialog();render()}toast('Sua pessoa de referência foi definida.');break}
  case 'clear-identity':state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null);closeDialog();render();toast('Seleção removida.');break;
  case 'set-me':if(setIdentity(d.id)){render();toast('Sua pessoa de referência foi definida.')}break;
@@ -978,7 +974,7 @@ document.addEventListener('error',e=>{
  if(frame){frame.classList.remove('is-loaded');const label=frame.querySelector('.photo-placeholder span');if(label)label.textContent='Fotografia indisponível';}
  img.remove();
 },true);
-document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){if(entryStep==='identity')entryIdentityQuery=e.target.value;identityChoice=null;document.querySelector('#identity-results').innerHTML=identityResults(e.target.value);updateIdentityChoice()}});
+document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){if(entryStep==='identity')entryIdentityQuery=e.target.value;identityChoice=null;document.querySelector('#identity-results').innerHTML=entryStep==='identity'&&!entryIdentityQuery.trim()?'':identityResults(e.target.value);updateIdentityChoice()}});
 document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'tree-spouses':state.treeSpouses=e.target.checked;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
 document.addEventListener('submit',e=>{if(e.target.id==='global-search'){e.preventDefault();navTo('people',{query:document.querySelector('#global-q').value,gen:0})}});
 document.querySelector('#dialog')?.addEventListener('close',()=>{if(!document.querySelector('#dialog').open){pendingImport=null;if(!entryStep)identityChoice=null;document.querySelector('#dialog').innerHTML=''}});

@@ -94,7 +94,7 @@ click('tree-mode',{mode:'asc'});vp.scrollTop=0;vp.scrollHeight=800;run('centerTr
 click('tree-mode',{mode:'desc'});run('centerTree()');assert.equal(vp.scrollTop,0);
 click('nav',{page:'home'});
 // Fullscreen remains usable during the separate identity entry flow.
-vp=fresh();run('openIdentityEntry();setEntryIdentityMode("tree")');
+vp=fresh();run('openIdentityEntry()');
 assert.equal(run('state.page'),'home');
 click('expand-tree');assert(run('treeExpanded'));assert(vp.expandedClasses.has('is-expanded'));
 assert.match(element('#app').innerHTML,/identity-tree-footer[\s\S]*id="identity-confirm"/);

@@ -90,14 +90,18 @@ body:has(.tree-wrap.is-expanded){overflow:hidden}
 }
 
 /* Identity selection by name or directly in the same interactive tree. */
-.identity-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:4px;margin:0 0 17px;background:#f5f4ee;border:1px solid #e4dfd1;border-radius:13px}
-.identity-method{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;border-radius:9px;padding:7px 8px;border:1px solid transparent;font-size:.9rem;line-height:1.2;color:#52685a;font-weight:650;cursor:pointer}
-.identity-method .icon{width:20px;height:20px;flex:none}
-.identity-method.active{background:#fff;box-shadow:0 1px 4px #32463813;border-color:#d8c79f;color:var(--forest)}
-.identity-method:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
 .entry-shell:has(.entry-tree-card){place-items:start center}
 .entry-tree-card{width:min(100%,1080px);min-width:0;padding:clamp(14px,3vw,28px)}
-.entry-tree-help{color:var(--muted);font-size:.88rem;margin:0 0 12px;line-height:1.4}
+.entry-tree-card .entry-brand{margin-bottom:14px}
+.entry-tree-card .entry-intro{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px}
+.entry-tree-card .entry-person{width:48px;height:48px;margin:0}
+.entry-tree-card .entry-person .icon{width:27px;height:27px}
+.entry-tree-card .entry-intro h1{font-size:clamp(1.55rem,4vw,2.2rem)}
+.entry-tree-card .entry-intro p{grid-column:1/-1;margin:8px 0 14px}
+.entry-identity-search{margin-bottom:18px}
+.entry-identity-search .identity-results:empty{display:none}
+.entry-tree h2{display:flex;align-items:center;gap:8px;font-size:1.16rem;color:var(--forest);margin:0 0 10px}
+.entry-tree h2 .icon{width:22px;height:22px}
 .entry-tree .tree-controls{margin-bottom:10px}
 .entry-tree .tree-viewport{height:clamp(290px,53dvh,620px);min-height:0}
 .identity-tree-option.selected,.identity-tree-option.selected.tree-joined,.identity-tree-option.selected.focus{border:2px solid #1e6748;background:#e2f0e5;box-shadow:inset 0 0 0 1px #1e6748;position:absolute}
@@ -107,12 +111,17 @@ body:has(.tree-wrap.is-expanded){overflow:hidden}
 .entry-card .identity-tree-footer .identity-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .entry-card .identity-tree-footer .identity-actions .btn{width:auto;flex:1 1 220px;min-height:46px;padding:9px}
 .identity-tree-wrap.is-expanded .tree-viewport{flex:1 1 0;height:auto;min-height:0}
-#app:has(.identity-tree-wrap.is-expanded) :is(.entry-brand,.entry-intro,.identity-methods,.entry-tree-help,.identity-note){visibility:hidden}
+#app:has(.identity-tree-wrap.is-expanded) :is(.entry-brand,.entry-intro,.entry-identity-search,.entry-tree h2,.identity-note){visibility:hidden}
 @media(max-width:760px){
  .entry-shell:has(.entry-tree-card){padding:10px 7px}
  .entry-tree-card{padding:12px;border-radius:18px}
- .identity-method{font-size:.82rem;gap:5px}
- .identity-method .icon{width:17px;height:17px}
+ .entry-tree-card .entry-brand{font-size:1.15rem;margin-bottom:10px}
+ .entry-tree-card .entry-brand .logo-mark{width:36px;height:42px}
+ .entry-tree-card .entry-person{width:40px;height:40px}
+ .entry-tree-card .entry-person .icon{width:23px;height:23px}
+ .entry-tree-card .entry-intro p{font-size:.88rem;margin-bottom:10px}
+ .entry-identity-search{margin-bottom:14px}
+ .entry-tree h2{font-size:1.05rem;margin-bottom:8px}
  .entry-tree .tree-viewport{height:clamp(285px,48dvh,430px)}
  .entry-card .identity-tree-footer .identity-actions .btn{flex:1 1 100%;min-height:42px}
  .entry-tree .identity-tree-wrap.is-expanded .tree-viewport{height:auto;min-height:0}
