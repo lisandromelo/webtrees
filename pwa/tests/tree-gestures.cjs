@@ -80,6 +80,19 @@ vp=fresh();click('expand-tree');assert(run('treeExpanded'));assert(vp.expandedCl
 assert.equal(vp.expandButton.attributes['aria-pressed'],'true');assert.match(vp.expandButton.innerHTML,/Sair/);
 listeners.keydown({key:'Escape',preventDefault(){}});assert(!run('treeExpanded'));assert(!vp.expandedClasses.has('is-expanded'));
 click('expand-tree');click('nav',{page:'home'});assert(!run('treeExpanded'));
+// Hourglass opens at the reference person vertically, rather than the top.
+vp=fresh();run('state.page="tree";state.treeId="c1";state.me="c1";render()');
+click('tree-mode',{mode:'both'});
+assert.equal(run('state.treeMode'),'both');assert.equal(run('state.treeId'),'c1');
+assert.match(element('#app').innerHTML,/data-mode="both"[^>]*aria-pressed="true"/);
+vp.scrollLeft=0;vp.scrollTop=0;
+vp.querySelectorAll=()=>[];
+vp.getBoundingClientRect=()=>({left:0,top:0,right:400,bottom:300,width:400,height:300});
+elements.set('#tree-focus',{getBoundingClientRect:()=>({left:500,right:638,top:440,bottom:554})});
+run('centerTree()');assert.equal(vp.scrollLeft,369);assert.equal(vp.scrollTop,347);
+click('tree-mode',{mode:'asc'});vp.scrollTop=0;vp.scrollHeight=800;run('centerTree()');assert.equal(vp.scrollTop,500);
+click('tree-mode',{mode:'desc'});run('centerTree()');assert.equal(vp.scrollTop,0);
+click('nav',{page:'home'});
 // Fullscreen remains usable during the separate identity entry flow.
 vp=fresh();run('openIdentityEntry();setEntryIdentityMode("tree")');
 assert.equal(run('state.page'),'home');
