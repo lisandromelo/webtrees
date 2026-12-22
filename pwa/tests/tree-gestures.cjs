@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
 const root=path.join(__dirname,'..'),listeners={},elements=new Map();
 function element(selector){if(!elements.has(selector))elements.set(selector,{innerHTML:'',open:false,setAttribute(){},addEventListener(){},focus(){},showModal(){this.open=true},close(){this.open=false},classList:{add(){},remove(){},toggle(){}}});return elements.get(selector)}
 let currentViewport=null;
-const ctx={localStorage:{getItem:()=>null,setItem(){}},window:{addEventListener(){},scrollTo(){}},document:{querySelector:s=>s==='#tree-viewport'?currentViewport:element(s),querySelectorAll:()=>[],addEventListener(t,fn){listeners[t]=fn}},location:{hash:''},navigator:{},requestAnimationFrame(){},console};
+const ctx={localStorage:{getItem:()=>null,setItem(){}},window:{addEventListener(){},scrollTo(){}},document:{querySelector:s=>s==='#tree-viewport'?currentViewport:element(s),querySelectorAll:()=>[],addEventListener(t,fn){listeners[t]=fn}},location:{hash:''},navigator:{},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},console};
 vm.createContext(ctx);
 vm.runInContext(['data.js','app.js'].map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n').replace(/init\(\);\s*$/,''),ctx);
 const run=s=>vm.runInContext(s,ctx),click=(action,extra={})=>listeners.click({target:{closest:()=>({disabled:false,dataset:{action,...extra}})}});
@@ -80,4 +80,12 @@ vp=fresh();click('expand-tree');assert(run('treeExpanded'));assert(vp.expandedCl
 assert.equal(vp.expandButton.attributes['aria-pressed'],'true');assert.match(vp.expandButton.innerHTML,/Sair/);
 listeners.keydown({key:'Escape',preventDefault(){}});assert(!run('treeExpanded'));assert(!vp.expandedClasses.has('is-expanded'));
 click('expand-tree');click('nav',{page:'home'});assert(!run('treeExpanded'));
-console.log('Árvore pessoal, pinça ancorada, arraste, limites, botões, touchpad e prevenção de cliques involuntários, núcleos familiares, ajuste de árvore grande e tela cheia: OK.');
+// Fullscreen remains usable during the separate identity entry flow.
+vp=fresh();run('openIdentityEntry();setEntryIdentityMode("tree")');
+assert.equal(run('state.page'),'home');
+click('expand-tree');assert(run('treeExpanded'));assert(vp.expandedClasses.has('is-expanded'));
+assert.match(element('#app').innerHTML,/identity-tree-footer[\s\S]*id="identity-confirm"/);
+listeners.keydown({key:'Escape',preventDefault(){}});assert(!run('treeExpanded'));assert(!vp.expandedClasses.has('is-expanded'));
+click('expand-tree');click('choose-identity',{id:'a2'});click('confirm-identity');
+assert(!run('treeExpanded'));assert.equal(run('state.me'),'a2');assert.equal(run('state.page'),'home');
+console.log('Árvore pessoal, pinça ancorada, arraste, limites, botões, touchpad e prevenção de cliques involuntários, núcleos familiares, ajuste de árvore grande e tela cheia (inclusive na identificação): OK.');

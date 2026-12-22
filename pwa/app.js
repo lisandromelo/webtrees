@@ -11,6 +11,8 @@ let people=[],memories=[],questions=[],installEvent=null,toastTimer;
 let realSource=null,pendingImport=null,identityChoice=null;
 let entryStep=null,entryError="";
 let treeExpanded=false;
+let entryIdentityMode="name",entryIdentityQuery="",entryTreeBefore=null;
+const selectingIdentityTree=()=>entryStep==="identity"&&entryIdentityMode==="tree";
 let coverBlobUrl=null,coverRequest=null,coverVariant=0,coverVariants=8;
 const MAX_COVER_VARIANTS=8;
 const isReal=()=>!!realSource;
@@ -153,7 +155,7 @@ function endPhotoPointer(e){
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(event,endPhotoPointer);
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&treeExpanded&&state.page==='tree'){toggleTreeExpanded(false);e.preventDefault();return}
+ if(e.key==='Escape'&&treeExpanded&&(state.page==='tree'||selectingIdentityTree())){toggleTreeExpanded(false);e.preventDefault();return}
  const frame=photoFrameFromEvent(e);if(!photoZoomImage(frame))return;
  const z=photoZoomState(frame),directions={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]};
  if(e.key==='+'||e.key==='=')zoomPhoto(frame,z.scale+.25);
@@ -175,16 +177,17 @@ function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t
 function dialog(title,body){const d=document.querySelector('#dialog');d.setAttribute('aria-labelledby','dialog-title');d.innerHTML='<div class="dialog-head"><h2 id="dialog-title">'+esc(title)+'</h2><button class="icon-button" aria-label="Fechar" data-action="close">'+icon('close')+'</button></div>'+body;if(!d.open)d.showModal()}
 function closeDialog(){pendingImport=null;const d=document.querySelector('#dialog');if(d.open)d.close();d.innerHTML=''}
 function render(){
- if(state.page!=='tree'||entryStep)treeExpanded=false;
+ if(!selectingIdentityTree()&&(state.page!=='tree'||entryStep))treeExpanded=false;
  if(entryStep){renderEntry();return}
  const me=get(state.me), active=state.page;
  document.querySelector('#app').innerHTML='<aside class="sidebar"><div class="brand">'+logo()+'<div><strong>Família Melo</strong><small>Nossas raízes</small></div></div><nav class="nav" aria-label="Navegação principal">'+nav.map(n=>navBtn(n)).join('')+'</nav><div class="side-bottom"><button class="nav-item" data-action="install">'+icon('download')+' Instalar aplicativo</button><button class="nav-item" data-action="data-source">'+icon('book')+' Fonte genealógica</button><div class="side-note">'+(isReal()?'Dados de sessão · somente leitura':'Versão demonstrativa · dados fictícios')+'</div></div></aside><div class="layout"><header class="header"><button class="mobile-brand" data-action="nav" data-page="home">'+logo()+'<span>Família Melo</span></button><form class="header-search" id="global-search">'+icon('search')+'<label class="sr-only" for="global-q">Buscar um familiar</label><input id="global-q" placeholder="Buscar um familiar..." autocomplete="off"></form><div class="top-actions"><button class="icon-button mobile-extra" data-action="search" aria-label="Buscar">'+icon('search')+'</button><button class="me-button" data-action="identify" aria-label="Escolher minha pessoa de referência">'+avatar(me)+'<span class="me-name">'+(me?esc(first(me)):'Minha identidade')+'<small>'+(me?'Pessoa de referência':'Identifique-se na árvore')+'</small></span>'+icon('chevron')+'</button></div></header><main class="page" id="main"><div class="demo">'+icon('info')+'<span>'+(isReal()?(realSource.mode==='couple'?'webtrees conectado':'GEDCOM do webtrees')+' · '+people.length+' pessoas · somente nesta sessão':'Versão de demonstração — dados e fotografia fictícios')+'</span><button class="source-link" data-action="data-source">'+(isReal()?'Gerenciar dados':window.MELO_WEBTREES_ENDPOINT?'Conectar ao webtrees':'Importar GEDCOM')+'</button></div>'+({home:homeView,tree:treeView,people:peopleView,profile:profileView,relation:relationView,memories:memoriesView,quiz:quizView,more:moreView}[active]||homeView)()+'</main></div><nav class="bottom-nav" aria-label="Navegação móvel">'+nav.slice(0,4).map(n=>navBtn(n,true)).join('')+'<button class="'+(['more','memories','quiz'].includes(active)?'active':'')+'" data-action="nav" data-page="more">'+icon('menu')+'<span>Mais</span></button></nav>';
  if(state.page==='home')loadCover();
- if(state.page==='tree'){
-  const vp=document.querySelector('#tree-viewport');
-  if(vp?.querySelector){setupTreeGestures(vp);updateTreeToolbar(vp)}
-  requestAnimationFrame(()=>{if(document.querySelector('#tree-viewport')===vp)centerTree()});
- }
+ if(state.page==='tree')mountTreeViewport();
+}
+function mountTreeViewport(){
+ const vp=document.querySelector('#tree-viewport');
+ if(vp?.querySelector){setupTreeGestures(vp);updateTreeToolbar(vp)}
+ requestAnimationFrame(()=>{if(document.querySelector('#tree-viewport')===vp)centerTree()});
 }
 function clearCover(){
  if(coverRequest)coverRequest.abort();
@@ -463,7 +466,7 @@ function treeIcon(name){
 function treeExpandButton(){
  return '<button type="button" class="tree-tool tree-expand" data-action="expand-tree" aria-pressed="'+treeExpanded+'" aria-label="'+(treeExpanded?'Sair da tela cheia':'Tela cheia')+'">'+treeIcon(treeExpanded?'collapse':'expand')+'<span>'+(treeExpanded?'Sair':'Tela cheia')+'</span></button>';
 }
-function treeView(){
+function treeView(identitySelection=false){
  const root=get(state.treeId)||people[0],lay=treeLayout(root.id,state.treeMode,state.treeSpouses),z=state.zoom;
  const groups=treeVisualGroups(lay),joined=new Set(groups.flat());
  const directLines=lay.familyLinks?lay.familyLinks.map(familyConnectionPaths).join(''):lay.edges.map(([a,b])=>{
@@ -478,16 +481,16 @@ function treeView(){
   const y=main.y-8;
   return '<path class="spouse-line" d="M'+main.x+' '+main.y+'V'+y+'H'+last.x+group.slice(1).map(sp=>'M'+sp.x+' '+y+'V'+sp.y).join('')+'"/>';
  }).join('');
- return title('Árvore genealógica','Selecione uma pessoa, explore os ramos e toque nos cartões para conhecer cada familiar.')+
- '<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select>'+(get(state.me)?btn('Minha árvore','my-tree','','btn secondary small','tree'):'')+'<div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div><label class="tree-spouses-toggle"><input type="checkbox" id="tree-spouses" '+(state.treeSpouses?'checked':'')+'> Mostrar cônjuges</label></div>'+
- '<div class="tree-wrap'+(treeExpanded?' is-expanded':'')+'" id="tree-wrap"><div class="tree-toolbar"><div class="tree-reference"><small>Referência</small><strong>'+esc(root.name)+'</strong>'+(lay.truncated?'<small>Limite de visualização</small>':'')+'</div><div class="tree-toolbar-actions"><div class="zoom" aria-label="Zoom da árvore"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small class="tree-zoom-value" aria-live="polite">'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom" '+(z>=TREE_ZOOM_MAX?'disabled':'')+'>'+icon('plus')+'</button></div><div class="tree-view-tools"><button type="button" class="tree-tool" data-action="fit-tree" aria-label="Ajustar árvore à tela">'+treeIcon('fit')+'<span>Ajustar</span></button><button type="button" class="tree-tool" data-action="reset-zoom" aria-label="Centralizar e restaurar o zoom da pessoa de referência">'+treeIcon('center')+'<span>Centralizar</span></button>'+treeExpandButton()+'</div></div></div>'+
+ return (identitySelection?'':title('Árvore genealógica','Selecione uma pessoa, explore os ramos e toque nos cartões para conhecer cada familiar.'))+
+ '<div class="tree-controls"><label class="sr-only" for="tree-ref">Pessoa de referência</label><select class="select" id="tree-ref">'+options(root.id)+'</select>'+(!identitySelection&&get(state.me)?btn('Minha árvore','my-tree','','btn secondary small','tree'):'')+'<div class="pills"><button class="pill '+(state.treeMode==='desc'?'active':'')+'" data-action="tree-mode" data-mode="desc">Descendentes</button><button class="pill '+(state.treeMode==='asc'?'active':'')+'" data-action="tree-mode" data-mode="asc">Ascendentes</button></div><label class="tree-spouses-toggle"><input type="checkbox" id="tree-spouses" '+(state.treeSpouses?'checked':'')+'> Mostrar cônjuges</label></div>'+
+ '<div class="tree-wrap'+(identitySelection?' identity-tree-wrap':'')+(treeExpanded?' is-expanded':'')+'" id="tree-wrap"><div class="tree-toolbar"><div class="tree-reference"><small>Referência</small><strong>'+esc(root.name)+'</strong>'+(lay.truncated?'<small>Limite de visualização</small>':'')+'</div><div class="tree-toolbar-actions"><div class="zoom" aria-label="Zoom da árvore"><button class="icon-button" data-action="zoom" data-delta="-0.15" aria-label="Diminuir zoom">'+icon('minus')+'</button><small class="tree-zoom-value" aria-live="polite">'+Math.round(z*100)+'%</small><button class="icon-button" data-action="zoom" data-delta="0.15" aria-label="Aumentar zoom" '+(z>=TREE_ZOOM_MAX?'disabled':'')+'>'+icon('plus')+'</button></div><div class="tree-view-tools"><button type="button" class="tree-tool" data-action="fit-tree" aria-label="Ajustar árvore à tela">'+treeIcon('fit')+'<span>Ajustar</span></button><button type="button" class="tree-tool" data-action="reset-zoom" aria-label="Centralizar e restaurar o zoom da pessoa de referência">'+treeIcon('center')+'<span>Centralizar</span></button>'+treeExpandButton()+'</div></div></div>'+
  '<div class="tree-viewport" id="tree-viewport" tabindex="0" role="region" aria-label="Árvore genealógica interativa"><div class="tree-canvas" data-width="'+lay.width+'" data-height="'+lay.height+'" data-scale="'+z+'" style="width:'+Math.ceil(lay.width*z)+'px;height:'+Math.ceil(lay.height*z)+'px"><div class="tree-stage" style="width:'+lay.width+'px;height:'+lay.height+'px;transform:scale('+z+')"><svg class="tree-lines" width="'+lay.width+'" height="'+lay.height+'" aria-hidden="true">'+treeGroupBlocks(groups)+spouseLines+directLines+'</svg>'+
  lay.nodes.map(n=>{
-  const focused=!n.partner&&n.p.id===root.id&&n.depth===0,inGroup=joined.has(n);
+  const focused=!n.partner&&n.p.id===root.id&&n.depth===0,inGroup=joined.has(n),selected=identitySelection&&identityChoice===n.p.id;
   const subtitle=n.partner&&!inGroup?(n.coParent?'Outro genitor':'Cônjuge'):treeDates(n.p);
-  return '<button class="tree-node'+(n.partner?' tree-partner':'')+(focused?' focus':'')+(inGroup?' tree-joined':'')+'" style="left:'+(n.x-TREE_CARD_W/2)+'px;top:'+n.y+'px" data-action="profile" data-id="'+esc(n.p.id)+'" title="'+esc(n.p.name+(n.partner?' · '+(n.coParent?'Outro genitor de filhos de ':'Cônjuge de ')+(get(n.of)?.name||''):''))+'" '+(focused?'id="tree-focus"':n.rootPartner?'data-root-partner="true"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+(n.p.deceased&&!subtitle?' <span class="tree-deceased" aria-label="Falecido(a)">†</span>':'')+'</strong>'+(subtitle?'<small>'+esc(subtitle)+'</small>':'')+'</button>';
+  return '<button type="button" class="tree-node'+(n.partner?' tree-partner':'')+(focused?' focus':'')+(inGroup?' tree-joined':'')+(identitySelection?' identity-tree-option':'')+(selected?' selected':'')+'" style="left:'+(n.x-TREE_CARD_W/2)+'px;top:'+n.y+'px" data-action="'+(identitySelection?'choose-identity':'profile')+'" data-id="'+esc(n.p.id)+'" '+(identitySelection?'aria-pressed="'+selected+'" ':'')+'title="'+esc(n.p.name+(n.partner?' · '+(n.coParent?'Outro genitor de filhos de ':'Cônjuge de ')+(get(n.of)?.name||''):''))+'" '+(focused?'id="tree-focus"':n.rootPartner?'data-root-partner="true"':'')+'>'+avatar(n.p)+'<strong>'+esc(n.p.name)+(n.p.deceased&&!subtitle?' <span class="tree-deceased" aria-label="Falecido(a)">†</span>':'')+'</strong>'+(subtitle?'<small>'+esc(subtitle)+'</small>':'')+'</button>';
  }).join('')+'</div></div></div>'+
- '<div class="tree-legend">'+icon('info')+'<span>Deslize ou faça o gesto de pinça.'+(state.treeSpouses?' Dourado: uniões; verde: descendência.':'')+'</span></div></div>';
+ '<div class="tree-legend">'+icon('info')+'<span>'+(identitySelection?'Toque no seu cartão e confirme a seleção.':'Deslize ou faça o gesto de pinça.'+(state.treeSpouses?' Dourado: uniões; verde: descendência.':''))+'</span></div>'+(identitySelection?identityConfirmation(true,true):'')+'</div>';
 
 }
 const TREE_ZOOM_MIN=.25,TREE_ZOOM_MAX=2.5;
@@ -807,10 +810,30 @@ function updateIdentityChoice(){
  const p=get(identityChoice);
  confirm.disabled=!p;
  document.querySelector('#identity-selection').textContent=p?'Selecionado: '+p.name:'Selecione seu perfil para confirmar.';
- document.querySelectorAll('.identity-option').forEach(b=>{const selected=b.dataset.id===identityChoice;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
+ document.querySelectorAll('.identity-option, .identity-tree-option').forEach(b=>{const selected=b.dataset.id===identityChoice;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
+}
+function identityConfirmation(entry=false,inTree=false){
+ return '<div class="identity-confirmation'+(inTree?' identity-tree-footer':'')+'"><div class="identity-selection" id="identity-selection" role="status"></div><div class="stack identity-actions">'+btn(entry?'Confirmar e entrar':'Confirmar identidade','confirm-identity','id="identity-confirm" disabled','btn','check')+btn(entry?'Continuar sem me identificar':state.me?'Cancelar':'Continuar sem me identificar',entry?'skip-entry':'close','','btn secondary')+(!entry&&state.me?btn('Remover associação','clear-identity','','btn secondary'):'')+'</div></div>';
+}
+function identityNote(){
+ return '<p class="sub identity-note">'+(isReal()?'A identificação vale apenas nesta sessão. Ela não altera o seu cadastro nem suas permissões no webtrees.':'Você está usando dados fictícios. Uma seleção confirmada nesta demonstração fica somente neste dispositivo.')+'</p>';
 }
 function identityFields(entry=false){
- return '<label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+identityResults('')+'</div><div class="identity-selection" id="identity-selection" role="status"></div><div class="stack identity-actions">'+btn(entry?'Confirmar e entrar':'Confirmar identidade','confirm-identity','id="identity-confirm" disabled','btn','check')+btn(entry?'Continuar sem me identificar':state.me?'Cancelar':'Continuar sem me identificar',entry?'skip-entry':'close','','btn secondary')+(!entry&&state.me?btn('Remover associação','clear-identity','','btn secondary'):'')+'</div><p class="sub identity-note">'+(isReal()?'A identificação vale apenas nesta sessão. Ela não altera o seu cadastro nem suas permissões no webtrees.':'Você está usando dados fictícios. Uma seleção confirmada nesta demonstração fica somente neste dispositivo.')+'</p>';
+ const query=entry?entryIdentityQuery:'';
+ return '<label class="field-label" for="identity-query">Busque pelo seu nome</label><div class="search-box">'+icon('search')+'<input id="identity-query" type="search" placeholder="Digite seu nome ou sobrenome..." value="'+esc(query)+'" autocomplete="off"></div><div id="identity-results" class="identity-results" aria-label="Pessoas encontradas">'+identityResults(query)+'</div>'+identityConfirmation(entry)+identityNote();
+}
+function identityMethods(){
+ return '<div class="identity-methods" role="group" aria-label="Forma de identificação">'+
+  ['name','tree'].map(mode=>'<button type="button" id="identity-method-'+mode+'" class="identity-method'+(entryIdentityMode===mode?' active':'')+'" data-action="identity-method" data-mode="'+mode+'" aria-pressed="'+(entryIdentityMode===mode)+'">'+icon(mode==='name'?'search':'tree')+'<span>'+(mode==='name'?'Buscar pelo nome':'Escolher na árvore')+'</span></button>').join('')+'</div>';
+}
+function setEntryIdentityMode(mode){
+ if(entryStep!=='identity'||!['name','tree'].includes(mode)||mode===entryIdentityMode)return;
+ if(mode==='tree'&&entryTreeBefore===null){
+  entryTreeBefore={treeId:state.treeId,treeMode:state.treeMode,treeSpouses:state.treeSpouses,zoom:state.zoom};
+  Object.assign(state,{treeId:rootPerson().id,treeMode:'desc',treeSpouses:true,zoom:.85});
+ }
+ entryIdentityMode=mode;treeExpanded=false;render();
+ document.querySelector('#identity-method-'+mode)?.focus({preventScroll:true});
 }
 function renderEntry(){
  const intro='<div class="entry-brand">'+logo()+'<span>Família Melo<small>Nossas raízes</small></span></div>';
@@ -820,20 +843,23 @@ function renderEntry(){
  }else if(entryStep==='error'){
   content='<div class="entry-status">'+icon('info')+'<h1 id="entry-heading" tabindex="-1">Não foi possível carregar a árvore</h1><p role="alert">'+esc(entryError)+'</p><div class="stack">'+btn('Tentar novamente','retry-entry','','btn','refresh')+btn('Explorar a demonstração','demo-entry','','btn secondary')+'</div></div>';
  }else{
-  content='<div class="entry-intro"><span class="entry-person">'+icon('user')+'</span><h1 id="entry-heading" tabindex="-1">Quem é você na árvore?</h1><p>'+(isReal()?'Encontre seu perfil na família para descobrir como você é parente dos demais familiares.':'Escolha um perfil fictício para experimentar os parentescos personalizados.')+'</p></div>'+identityFields(true);
+  content='<div class="entry-intro"><span class="entry-person">'+icon('user')+'</span><h1 id="entry-heading" tabindex="-1">Quem é você na árvore?</h1><p>'+(isReal()?'Encontre seu perfil na família para descobrir como você é parente dos demais familiares.':'Escolha um perfil fictício para experimentar os parentescos personalizados.')+'</p></div>'+identityMethods()+(selectingIdentityTree()?'<section class="entry-tree" aria-label="Escolher seu perfil na árvore"><p class="entry-tree-help">Explore os ramos e toque no cartão da pessoa que representa você.</p>'+treeView(true)+'</section>'+identityNote():identityFields(true));
  }
- document.querySelector('#app').innerHTML='<main class="entry-shell" aria-labelledby="entry-heading"><section class="entry-card">'+intro+content+'</section></main>';
- if(entryStep==='identity')updateIdentityChoice();
+ document.querySelector('#app').innerHTML='<main class="entry-shell" aria-labelledby="entry-heading"><section class="entry-card'+(selectingIdentityTree()?' entry-tree-card':'')+'">'+intro+content+'</section></main>';
+ if(entryStep==='identity'){updateIdentityChoice();if(selectingIdentityTree())mountTreeViewport()}
 }
 function focusEntryHeading(){
  document.querySelector('#entry-heading')?.focus({preventScroll:true});
 }
 function openIdentityEntry(){
+ entryIdentityMode='name';entryIdentityQuery='';entryTreeBefore=null;treeExpanded=false;
  identityChoice=get(state.me)?.id??null;
  entryStep='identity';render();window.scrollTo({top:0,behavior:'instant'});focusEntryHeading();
 }
 function finishEntry(skip=false){
  if(skip){state.me=null;state.a=null;state.relation=false;if(!isReal())writeLocal('melo.me',null)}
+ if(entryTreeBefore)Object.assign(state,entryTreeBefore);
+ entryTreeBefore=null;entryIdentityMode='name';entryIdentityQuery='';treeExpanded=false;
  entryStep=null;identityChoice=null;navTo('home');
 }
 function identify(demoExplicit=false){
@@ -874,6 +900,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
  case 'identify-demo':identify(true);break;
  case 'retry-entry':if(entryStep==='error')connectAtEntry();break;
  case 'demo-entry':if(entryStep==='error')openIdentityEntry();break;
+ case 'identity-method':setEntryIdentityMode(d.mode);break;
  case 'skip-entry':if(entryStep==='identity')finishEntry(true);break;
  case 'choose-identity':if(get(d.id)){identityChoice=d.id;updateIdentityChoice()}break;
  case 'confirm-identity':{if(!setIdentity(identityChoice)){toast('Escolha uma pessoa.');break}if(entryStep==='identity')finishEntry();else{closeDialog();render()}toast('Sua pessoa de referência foi definida.');break}
@@ -912,7 +939,7 @@ document.addEventListener('error',e=>{
  if(frame){frame.classList.remove('is-loaded');const label=frame.querySelector('.photo-placeholder span');if(label)label.textContent='Fotografia indisponível';}
  img.remove();
 },true);
-document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){identityChoice=null;document.querySelector('#identity-results').innerHTML=identityResults(e.target.value);updateIdentityChoice()}});
+document.addEventListener('input',e=>{if(e.target.id==='people-q'){state.query=e.target.value;document.querySelector('#people-results').innerHTML=peopleResults()}else if(e.target.id==='identity-query'){if(entryStep==='identity')entryIdentityQuery=e.target.value;identityChoice=null;document.querySelector('#identity-results').innerHTML=identityResults(e.target.value);updateIdentityChoice()}});
 document.addEventListener('change',e=>{switch(e.target.id){case 'tree-ref':state.treeId=e.target.value;state.zoom=1;render();break;case 'tree-spouses':state.treeSpouses=e.target.checked;render();break;case 'rel-a':state.a=e.target.value;state.relation=false;render();break;case 'rel-b':state.b=e.target.value;state.relation=false;render();break}});
 document.addEventListener('submit',e=>{if(e.target.id==='global-search'){e.preventDefault();navTo('people',{query:document.querySelector('#global-q').value,gen:0})}});
 document.querySelector('#dialog')?.addEventListener('close',()=>{if(!document.querySelector('#dialog').open){pendingImport=null;if(!entryStep)identityChoice=null;document.querySelector('#dialog').innerHTML=''}});

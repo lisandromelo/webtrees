@@ -88,3 +88,32 @@ body:has(.tree-wrap.is-expanded){overflow:hidden}
  .tree-viewport{height:65vh;height:clamp(310px,66dvh,720px);min-height:310px;padding:12px 10px}
  .tree-wrap.is-expanded .tree-viewport{height:auto;min-height:0}
 }
+
+/* Identity selection by name or directly in the same interactive tree. */
+.identity-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:4px;margin:0 0 17px;background:#f5f4ee;border:1px solid #e4dfd1;border-radius:13px}
+.identity-method{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;border-radius:9px;padding:7px 8px;border:1px solid transparent;font-size:.9rem;line-height:1.2;color:#52685a;font-weight:650;cursor:pointer}
+.identity-method .icon{width:20px;height:20px;flex:none}
+.identity-method.active{background:#fff;box-shadow:0 1px 4px #32463813;border-color:#d8c79f;color:var(--forest)}
+.identity-method:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
+.entry-shell:has(.entry-tree-card){place-items:start center}
+.entry-tree-card{width:min(100%,1080px);min-width:0;padding:clamp(14px,3vw,28px)}
+.entry-tree-help{color:var(--muted);font-size:.88rem;margin:0 0 12px;line-height:1.4}
+.entry-tree .tree-controls{margin-bottom:10px}
+.entry-tree .tree-viewport{height:clamp(290px,53dvh,620px);min-height:0}
+.identity-tree-option.selected,.identity-tree-option.selected.tree-joined,.identity-tree-option.selected.focus{border:2px solid #1e6748;background:#e2f0e5;box-shadow:inset 0 0 0 1px #1e6748;position:absolute}
+.identity-tree-option.selected::after{content:"✓";position:absolute;right:6px;top:6px;width:20px;height:20px;border-radius:50%;background:var(--forest);color:#fff;display:grid;place-items:center;font-size:.76rem;font-weight:750}
+.identity-tree-footer{flex:none;padding:12px 13px;background:#fff;border-top:1px solid #ded8c9}
+.identity-tree-footer .identity-selection{min-height:1.25em;overflow-wrap:anywhere}
+.entry-card .identity-tree-footer .identity-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.entry-card .identity-tree-footer .identity-actions .btn{width:auto;flex:1 1 220px;min-height:46px;padding:9px}
+.identity-tree-wrap.is-expanded .tree-viewport{flex:1 1 0;height:auto;min-height:0}
+#app:has(.identity-tree-wrap.is-expanded) :is(.entry-brand,.entry-intro,.identity-methods,.entry-tree-help,.identity-note){visibility:hidden}
+@media(max-width:760px){
+ .entry-shell:has(.entry-tree-card){padding:10px 7px}
+ .entry-tree-card{padding:12px;border-radius:18px}
+ .identity-method{font-size:.82rem;gap:5px}
+ .identity-method .icon{width:17px;height:17px}
+ .entry-tree .tree-viewport{height:clamp(285px,48dvh,430px)}
+ .entry-card .identity-tree-footer .identity-actions .btn{flex:1 1 100%;min-height:42px}
+ .entry-tree .identity-tree-wrap.is-expanded .tree-viewport{height:auto;min-height:0}
+}
