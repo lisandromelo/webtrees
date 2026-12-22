@@ -18,7 +18,7 @@ usage() {
   echo "Uso: $0 [--dry-run|--live] [--ref COMMIT] [--pwa-tree NOME] [--pwa-only [--pwa-config ARQUIVO]]"
   echo "O padrão é simular. --live envia os arquivos do commit e garante a tabela dos links temporários."
   echo "Arquivos não commitados não entram. data/, vendor/ e a mídia do servidor não são apagados."
-  echo "--pwa-only atualiza apenas a PWA e seus dois módulos, sem --delete nem alteração do banco."
+  echo "--pwa-only atualiza apenas a PWA e seus três módulos, sem --delete nem alteração do banco."
   echo "--pwa-config ARQUIVO permite copiar a configuração privada apenas se ela ainda não existir no servidor."
   echo "--pwa-tree NOME (ou WT_PWA_TREE) define a árvore do servidor; padrão: nascimentomelo."
   echo "A configuração local não é alterada. O campo tree da configuração privada remota é ajustado após a validação da árvore."
@@ -105,10 +105,11 @@ echo "Modo: $([[ $LIVE -eq 1 ]] && echo aplicar || echo simulação)"
 if [[ $PWA_ONLY -eq 1 ]]; then
   for path in pwa/index.html pwa/app.js pwa/connection.js \
     scripts/pwa-integration/melo-pwa/module.php scripts/pwa-integration/melo-pwa/Scope.php \
-    modules_v4/melo-pwa-photos/module.php; do
+    scripts/pwa-integration/melo-pwa/Access.php modules_v4/melo-pwa-photos/module.php \
+    modules_v4/family-visitor-links/module.php modules_v4/family-visitor-links/resources/views/created.phtml; do
     [[ -f "$TMP/src/$path" ]] || { echo "Commit sem $path; implantação PWA interrompida." >&2; exit 1; }
   done
-  echo "Escopo: somente PWA e módulos melo-pwa / melo-pwa-photos."
+  echo "Escopo: PWA e módulos melo-pwa / melo-pwa-photos / family-visitor-links."
   TREE_HELPER="$TMP/src/scripts/pwa-integration/configure-production-tree.php"
   [[ -f "$TREE_HELPER" ]] || { echo "Commit sem verificador da árvore de produção." >&2; exit 1; }
   [[ "$REMOTE_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || { echo "Caminho remoto inválido." >&2; exit 1; }
@@ -117,6 +118,10 @@ if [[ $PWA_ONLY -eq 1 ]]; then
   }
   "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && test -f index.php && test -d modules_v4 && test -d data" || {
     echo "Raiz remota do WebTrees não encontrada." >&2; exit 1;
+  }
+  # The temporary-link feature must already exist in the deployed webtrees core.
+  "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && grep -q 'function hasActiveVisitorLink' app/Auth.php" || {
+    echo "O WebTrees remoto ainda não possui o suporte aos links temporários. Atualize a instalação antes da PWA." >&2; exit 1
   }
   # Verify the remote database's actual tree before sending any files.
   configure_tree check
@@ -135,15 +140,29 @@ if [[ $PWA_ONLY -eq 1 ]]; then
 
   if [[ $LIVE -eq 0 ]]; then configure_tree dry-run; fi
 
+  # Lint the exact new PHP files using the hosting runtime before overwriting
+  # anything. This catches version/syntax incompatibilities before transfer.
+  if [[ $LIVE -eq 1 ]]; then
+    for path in scripts/pwa-integration/melo-pwa/{module,Scope,Access}.php \
+      modules_v4/melo-pwa-photos/module.php modules_v4/family-visitor-links/module.php \
+      modules_v4/family-visitor-links/resources/views/created.phtml; do
+      "${SSH[@]}" "$REMOTE" "php -l" < "$TMP/src/$path" || {
+        echo "Sintaxe inválida em $path. Nenhum arquivo foi enviado." >&2; exit 1
+      }
+    done
+  fi
+
   pwa_rsync=(-rlptz --checksum --itemize-changes -e "$RSYNC_SSH")
   if [[ $LIVE -eq 0 ]]; then pwa_rsync+=(-n); fi
 
-  # The original connector is not tracked under modules_v4 because it was
-  # locally installed before this deployment script. Keep any existing copy.
-  rsync "${pwa_rsync[@]}" --ignore-existing -- \
+  # Update the two PWA connectors, including the shared authorization helper.
+  # No --delete: files installed separately on the server stay in place.
+  rsync "${pwa_rsync[@]}" -- \
     "$TMP/src/scripts/pwa-integration/melo-pwa/" "$REMOTE:$REMOTE_DIR/modules_v4/melo-pwa/"
   rsync "${pwa_rsync[@]}" -- \
     "$TMP/src/modules_v4/melo-pwa-photos/" "$REMOTE:$REMOTE_DIR/modules_v4/melo-pwa-photos/"
+  rsync "${pwa_rsync[@]}" -- \
+    "$TMP/src/modules_v4/family-visitor-links/" "$REMOTE:$REMOTE_DIR/modules_v4/family-visitor-links/"
 
   if [[ $CONFIG_PRESENT -eq 0 && -n "$PWA_CONFIG" ]]; then
     rsync "${pwa_rsync[@]}" --ignore-existing --chmod=F600 -- \
@@ -153,7 +172,7 @@ if [[ $PWA_ONLY -eq 1 ]]; then
   if [[ $LIVE -eq 1 ]]; then
     # Stop before updating the browser app if either connector cannot be
     # parsed by the remote PHP runtime. No configuration contents are printed.
-    "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && php -l modules_v4/melo-pwa/module.php && php -l modules_v4/melo-pwa/Scope.php && php -l modules_v4/melo-pwa-photos/module.php && php -l data/melo-pwa-config.php"
+    "${SSH[@]}" "$REMOTE" "cd '$REMOTE_DIR' && php -l modules_v4/melo-pwa/module.php && php -l modules_v4/melo-pwa/Scope.php && php -l modules_v4/melo-pwa/Access.php && php -l modules_v4/melo-pwa-photos/module.php && php -l modules_v4/family-visitor-links/module.php && php -l modules_v4/family-visitor-links/resources/views/created.phtml && php -l data/melo-pwa-config.php"
     configure_tree live
   fi
   rsync "${pwa_rsync[@]}" --exclude=/tests/ -- \
@@ -164,8 +183,8 @@ if [[ $PWA_ONLY -eq 1 ]]; then
     echo "Confira a configuração privada e execute novamente com --live."
   else
     echo "PWA atualizada a partir do commit ${COMMIT}. Instalação do WebTrees, banco e mídia preservados."
-    echo "Acesse https://familia.lisandromelo.com.br/pwa/ com uma sessão de gestor."
-    echo "Se a conexão não funcionar, confira a ativação dos dois módulos, a árvore e os XREFs configurados."
+    echo "Acesse https://familia.lisandromelo.com.br/pwa/ com uma sessão autorizada ou crie um convite no módulo Links temporários."
+    echo "Se a conexão não funcionar, confira a ativação dos três módulos, a árvore e os XREFs configurados."
   fi
   exit 0
 fi

@@ -17,6 +17,7 @@ use Fisharebest\Webtrees\View;
 use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
 use Fisharebest\Webtrees\Http\Controllers\TreePage;
 use Fisharebest\Webtrees\Validator;
+use Fisharebest\Webtrees\Webtrees;
 use Illuminate\Support\Collection;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -46,7 +47,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
     }
 
     public function customModuleAuthorName(): string { return 'Lisandro Melo'; }
-    public function customModuleVersion(): string { return '0.1.0'; }
+    public function customModuleVersion(): string { return '0.2.0'; }
     public function customModuleSupportUrl(): string { return 'https://github.com/lisandromelo/webtrees'; }
     public function resourcesFolder(): string { return __DIR__ . '/resources/'; }
 
@@ -123,6 +124,9 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
         ]);
         // Token is shown once so the administrator can copy it. Only the hash is stored.
         $url = route(ModuleAction::class, ['module' => $this->name(), 'action' => 'Visitor', 'token' => $token]);
+        $pwa_url = $this->pwaEnabled($tree)
+            ? route(ModuleAction::class, ['module' => $this->name(), 'action' => 'Pwa', 'token' => $token])
+            : null;
 
         $this->layout = 'layouts/administration';
 
@@ -131,6 +135,7 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
             'links_title' => $this->title(),
             'tree'        => $tree,
             'url'         => $url,
+            'pwa_url'     => $pwa_url,
             'admin_url'   => $this->adminUrl($tree),
             'label'       => $label,
             'expires_at'  => $expires_at === null ? 'Sem expiração' : $this->formatWhen($expires_at),
@@ -150,6 +155,29 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
 
     public function getVisitorAction(ServerRequestInterface $request): ResponseInterface
     {
+        return $this->openVisitor($request, false);
+    }
+
+    public function getPwaAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->openVisitor($request, true);
+    }
+
+    private function pwaEnabled(Tree $tree): bool
+    {
+        $path = Webtrees::DATA_DIR . 'melo-pwa-config.php';
+        if (!is_readable($path)) return false;
+        try {
+            $config = require $path;
+        } catch (\Throwable) {
+            return false;
+        }
+        return is_array($config) && ($config['tree'] ?? null) === $tree->name()
+            && is_array($config['roots'] ?? null) && count($config['roots']) === 2;
+    }
+
+    private function openVisitor(ServerRequestInterface $request, bool $pwa): ResponseInterface
+    {
         $token = Validator::queryParams($request)->string('token');
         if ($token === '') {
             throw new HttpNotFoundException();
@@ -162,6 +190,11 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
 
         if ($link === null || ($link->expires_at !== null && strtotime($link->expires_at) < time())) {
             throw new HttpForbiddenException('This visitor link is invalid, revoked, or expired.');
+        }
+
+        $tree = $this->findTree((int) $link->tree_id);
+        if ($tree === null || ($pwa && !$this->pwaEnabled($tree))) {
+            throw new HttpNotFoundException();
         }
 
         // Replace any signed-in account. The same browser must not keep administrator rights.
@@ -178,14 +211,6 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
         Session::put('family_visitor_link_id', (int) $link->id);
         Session::put('family_visitor_tree_id', (int) $link->tree_id);
 
-        $tree = $this->findTree((int) $link->tree_id);
-        if ($tree === null) {
-            Session::forget('family_visitor_link_id');
-            Session::forget('family_visitor_tree_id');
-            Session::forget('family_visitor_default_xref');
-            throw new HttpNotFoundException();
-        }
-
         $default_xref = $this->storedXref($link);
         $individual = $default_xref === '' ? null : Registry::individualFactory()->make($default_xref, $tree);
 
@@ -193,7 +218,14 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
             Session::put('family_visitor_default_xref', $individual->xref());
         }
 
-        return redirect(route(TreePage::class, ['tree' => $tree->name()]));
+        // The token never reaches the PWA document, its history fragment,
+        // local storage or service worker. Only the established cookie is used.
+        $destination = $pwa
+            ? rtrim(Validator::attributes($request)->string('base_url'), '/') . '/pwa/'
+            : route(TreePage::class, ['tree' => $tree->name()]);
+        return redirect($destination)
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('Referrer-Policy', 'no-referrer');
     }
 
     private function storedXref(object $row): string

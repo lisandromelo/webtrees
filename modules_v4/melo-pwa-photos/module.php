@@ -1,15 +1,17 @@
 <?php
 /**
- * Família Melo — photos for the existing manager-only PWA validation.
+ * Família Melo — photos for managers and authorized family visitor sessions.
  * Uses the existing private configuration and Scope, never exposes file paths,
- * and leaves the original melo-pwa module and tree records untouched.
+ * and leaves tree records untouched.
  */
 declare(strict_types=1);
 
 namespace FamiliaMelo\PwaPhotos;
 
 use FamiliaMelo\Pwa\Scope;
+use FamiliaMelo\Pwa\Access;
 use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\Contracts\UserInterface;
 use Fisharebest\Webtrees\Enums\AccessLevel;
 use Fisharebest\Webtrees\Enums\ImageOperation;
 use Fisharebest\Webtrees\Individual;
@@ -31,7 +33,7 @@ use Psr\Http\Message\ResponseFactoryInterface;
 return new class extends AbstractModule implements ModuleCustomInterface {
     use ModuleCustomTrait;
 
-    private const SESSION_KEY = 'melo-pwa-photos-v1';
+    private const SESSION_KEY = 'melo-pwa-photos-v2';
     private const MAX_FILES = 5000;
     private const MAX_PER_PERSON = 100;
     private const SIZES = [
@@ -40,10 +42,10 @@ return new class extends AbstractModule implements ModuleCustomInterface {
         'large'  => [1400, 1400, 'contain'],
     ];
 
-    public function title(): string { return 'Família Melo — fotografias da PWA (teste)'; }
-    public function description(): string { return 'Fotografias autorizadas do recorte genealógico, somente para gestores.'; }
+    public function title(): string { return 'Família Melo — fotografias da PWA'; }
+    public function description(): string { return 'Fotografias autorizadas do recorte genealógico para gestores e visitantes habilitados.'; }
     public function customModuleAuthorName(): string { return 'Família Melo'; }
-    public function customModuleVersion(): string { return '1.1.0'; }
+    public function customModuleVersion(): string { return '1.2.0'; }
     public function customModuleLatestVersionUrl(): string { return ''; }
     public function customModuleSupportUrl(): string { return ''; }
     public function isEnabledByDefault(): bool { return true; }
@@ -60,6 +62,13 @@ return new class extends AbstractModule implements ModuleCustomInterface {
             ->withHeader('Cross-Origin-Resource-Policy', 'same-origin');
         $response->getBody()->write($content);
         return $response;
+    }
+
+    private function principal(Tree $tree, UserInterface $user): ?string {
+        $accessFile = dirname(__DIR__) . '/melo-pwa/Access.php';
+        if (!is_readable($accessFile)) return null;
+        require_once $accessFile;
+        return Access::principal($tree, $user);
     }
 
     private function config(Tree $tree): ?array {
@@ -102,7 +111,8 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     public function getGedcomAction(ServerRequestInterface $request): ResponseInterface {
         $tree = Validator::attributes($request)->tree();
         $user = Validator::attributes($request)->user();
-        if (!Auth::check() || !Auth::isManager($tree, $user)) return $this->response(403, 'Acesso restrito a gestores da árvore.');
+        $principal = $this->principal($tree, $user);
+        if ($principal === null) return $this->response(403, 'Acesso restrito. Abra um link de convite válido.');
         $config = $this->config($tree);
         if ($config === null) return $this->response(503, 'Configuração privada indisponível.');
         // Reuse the installed, tested scope helper. It may be gitignored locally.
@@ -112,7 +122,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
         $service = Registry::container()->get(GedcomExportService::class);
         $export = $service->downloadResponse($tree, true, 'UTF-8', 'user', 'LF', 'familia', 'gedcom');
         $raw = (string) $export->getBody();
-        if (strlen($raw) > 20 * 1024 * 1024) return $this->response(413, 'Árvore grande demais para este teste.');
+        if (strlen($raw) > 20 * 1024 * 1024) return $this->response(413, 'Árvore grande demais para esta consulta.');
         try {
             $projected = Scope::project($raw, $config['roots']);
         } catch (\RuntimeException $e) {
@@ -120,7 +130,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
         }
         $scopeKey = hash('sha256', serialize($config['roots']));
         $previous = Session::get(self::SESSION_KEY, []);
-        $same = is_array($previous) && ($previous['tree'] ?? null) === $tree->name() && ($previous['user'] ?? null) === $user->id()
+        $same = is_array($previous) && ($previous['tree'] ?? null) === $tree->name() && ($previous['principal'] ?? null) === $principal
             && ($previous['scope'] ?? null) === $scopeKey && is_string($previous['secret'] ?? null);
         $secret = $same ? $previous['secret'] : bin2hex(random_bytes(32));
         $allowed = [];
@@ -167,7 +177,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
             $out[] = $line;
         }
         Session::put(self::SESSION_KEY, [
-            'tree' => $tree->name(), 'user' => $user->id(), 'scope' => $scopeKey,
+            'tree' => $tree->name(), 'principal' => $principal, 'scope' => $scopeKey,
             'secret' => $secret, 'allowed' => $allowed,
         ]);
         return $this->response(200, implode("\n", $out) . "\n", 'text/x-gedcom; charset=UTF-8')
@@ -177,7 +187,8 @@ return new class extends AbstractModule implements ModuleCustomInterface {
     public function getPhotoAction(ServerRequestInterface $request): ResponseInterface {
         $tree = Validator::attributes($request)->tree();
         $user = Validator::attributes($request)->user();
-        if (!Auth::check() || !Auth::isManager($tree, $user)) return $this->response(403, 'Acesso restrito.');
+        $principal = $this->principal($tree, $user);
+        if ($principal === null) return $this->response(403, 'Acesso restrito.');
         $config = $this->config($tree);
         if ($config === null) return $this->response(403, 'Acesso restrito.');
         $session = Session::get(self::SESSION_KEY, []);
@@ -186,7 +197,7 @@ return new class extends AbstractModule implements ModuleCustomInterface {
         $size = $params['size'] ?? null;
         if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token) ||
             !is_string($size) || !isset(self::SIZES[$size]) || !is_array($session)
-            || ($session['tree'] ?? null) !== $tree->name() || ($session['user'] ?? null) !== $user->id()
+            || ($session['tree'] ?? null) !== $tree->name() || ($session['principal'] ?? null) !== $principal
             || ($session['scope'] ?? null) !== hash('sha256', serialize($config['roots']))
             || !isset($session['allowed'][$token])) return $this->response(404, 'Fotografia indisponível.');
 

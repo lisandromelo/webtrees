@@ -539,7 +539,7 @@ function realQuiz(list){
 function sourceDialog(){
  pendingImport=null;
  if(window.MELO_WEBTREES_ENDPOINT){
-  dialog('Conexão com webtrees','<p>Consulte o ramo de Cesário e Rita diretamente no webtrees. A conexão utiliza sua sessão e o recorte configurado no servidor, sem exportação manual.</p>'+(isReal()?'<div class="source-summary"><strong>Dados conectados</strong><p>'+people.length+' pessoas nesta sessão.</p><p>'+ (realSource.photoStatus==='available'?people.reduce((sum,p)=>sum+personPhotos(p).length,0)+' fotografias vinculadas.':'Fotografias indisponíveis nesta conexão.')+'</p></div>':'<p class="sub">Para esta etapa de validação, entre no webtrees como gestor da árvore.</p>')+'<div class="stack" style="margin-top:14px">'+btn(isReal()?'Atualizar dados':'Conectar ao webtrees','connect-webtrees','','btn','refresh')+(isReal()?btn('Desconectar e apagar dados da sessão','clear-source','','btn secondary'):'')+'</div><p id="import-status" class="sub" role="status"></p>');
+  dialog('Conexão com webtrees','<p>Consulte o ramo de Cesário e Rita diretamente no webtrees. A conexão utiliza sua sessão e o recorte configurado no servidor, sem exportação manual.</p>'+(isReal()?'<div class="source-summary"><strong>Dados conectados</strong><p>'+people.length+' pessoas nesta sessão.</p><p>'+ (realSource.photoStatus==='available'?people.reduce((sum,p)=>sum+personPhotos(p).length,0)+' fotografias vinculadas.':'Fotografias indisponíveis nesta conexão.')+'</p></div>':'<p class="sub">Abra o link de convite da família ou utilize uma sessão autorizada do webtrees.</p>')+'<div class="stack" style="margin-top:14px">'+btn(isReal()?'Atualizar dados':'Conectar ao webtrees','connect-webtrees','','btn','refresh')+(isReal()?btn('Desconectar e apagar dados da sessão','clear-source','','btn secondary'):'')+'</div><p id="import-status" class="sub" role="status"></p>');
   return;
  }
  dialog('Fonte genealógica',
@@ -594,7 +594,7 @@ async function readWebtrees(url,timeoutMs){
  try{
   const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,headers:{Accept:'text/x-gedcom'}});
   if(response.status===422)throw Error('Não foi possível localizar o casal de referência. Confira a configuração no webtrees.');
-  if(response.status===403||response.status===401)throw Error('Acesso restrito. Entre no webtrees como gestor da árvore.');
+  if(response.status===403||response.status===401)throw Error('Acesso restrito. Abra o link de convite da família. Se ele expirou, solicite um novo.');
   if(!response.ok||!response.headers.get('Content-Type')?.includes('text/x-gedcom'))return null;
   return {text:Gedcom.decode(await response.arrayBuffer()),photos:response.headers.get('X-Melo-Photos')==='1'};
  }finally{clearTimeout(timeout)}
@@ -613,11 +613,11 @@ async function loadWebtrees(){
    }catch(e){if(/Acesso restrito|casal de referência/.test(e.message))throw e}
   }
   const live=await readWebtrees(url,15000);
-  if(!live)throw Error('A rota de leitura ainda não está disponível. Confira também se sua sessão do webtrees está ativa.');
+  if(!live)throw Error('A rota de leitura ainda não está disponível. Confira se o seu link de convite ou sessão do webtrees está ativo.');
   const result=Gedcom.coupleScope(Gedcom.parse(live.text));result.photoStatus='unavailable';return result;
  }catch(e){
   if(e.name==='AbortError')throw Error('O webtrees demorou para responder. Tente novamente.');
-  if(e instanceof TypeError)throw Error('Não foi possível consultar o webtrees. Verifique sua conexão e se você está conectado como gestor.');
+  if(e instanceof TypeError)throw Error('Não foi possível consultar o webtrees. Verifique sua conexão e reabra o link de convite da família.');
   throw e;
  }
 }
