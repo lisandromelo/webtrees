@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+use FamiliaTheme\TreeGraph;
+use Fisharebest\Webtrees\I18N;
+use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\View;
+
+/**
+ * @var Individual $individual
+ * @var bool       $spouses
+ * @var string     $title
+ * @var Tree       $tree
+ * @var string     $mode
+ */
+
+$from_hourglass = !in_array($mode ?? '', ['asc', 'desc', 'both'], true);
+$mode = $from_hourglass ? 'both' : $mode;
+$spouses = $from_hourglass ? true : (bool) ($spouses ?? true);
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+$payload = TreeGraph::payload($individual, $mode, $spouses);
+$tree_script = method_exists($theme, 'treeScriptUrl') ? $theme->treeScriptUrl() : '';
+$data_url = method_exists($theme, 'treeDataUrl') ? $theme->treeDataUrl($tree) : '';
+$chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($individual, $mode, $spouses) : $individual->url();
+
+?>
+<section class="fm-tree-page" id="fm-tree-app"
+    data-root="<?= e($individual->xref()) ?>"
+    data-mode="<?= e($mode) ?>"
+    data-spouses="<?= $spouses ? '1' : '0' ?>"
+    data-data-url="<?= e($data_url) ?>"
+    data-chart-url="<?= e($chart_url) ?>"
+    data-payload="<?= e(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>"
+>
+    <header class="fm-tree-head">
+        <h1><?= I18N::translate('Family tree') ?></h1>
+        <p><?= I18N::translate('Select a person, explore the branches and tap a card to open that relative.') ?></p>
+    </header>
+
+    <div class="tree-controls">
+        <label class="visually-hidden" for="xref"><?= I18N::translate('Individual') ?></label>
+        <?= view('components/select-individual', ['name' => 'xref', 'id' => 'xref', 'individual' => $individual, 'tree' => $tree, 'required' => true]) ?>
+        <div class="pills" role="tablist" aria-label="<?= I18N::translate('Charts') ?>">
+            <button type="button" class="pill<?= $mode === 'desc' ? ' active' : '' ?>" data-mode="desc"><?= I18N::translate('Descendants') ?></button>
+            <button type="button" class="pill<?= $mode === 'asc' ? ' active' : '' ?>" data-mode="asc"><?= I18N::translate('Ancestors') ?></button>
+            <button type="button" class="pill<?= $mode === 'both' ? ' active' : '' ?>" data-mode="both"><?= I18N::translate('Both') ?></button>
+        </div>
+        <label class="tree-spouses-toggle">
+            <input type="checkbox" id="tree-spouses" <?= $spouses ? 'checked' : '' ?>>
+            <?= I18N::translate('Show spouses') ?>
+        </label>
+    </div>
+
+    <div class="tree-wrap" id="tree-wrap">
+        <div class="tree-toolbar">
+            <div class="tree-reference">
+                <small><?= $mode === 'both' ? I18N::translate('Hourglass · Reference') : I18N::translate('Reference') ?></small>
+                <strong id="tree-reference-name"><?= e(strip_tags($individual->fullName())) ?></strong>
+            </div>
+            <div class="tree-toolbar-actions">
+                <div class="zoom" aria-label="<?= I18N::translate('Tree zoom') ?>">
+                    <button type="button" class="icon-button" data-zoom="-0.15" aria-label="<?= I18N::translate('Zoom out') ?>">−</button>
+                    <small class="tree-zoom-value">100%</small>
+                    <button type="button" class="icon-button" data-zoom="0.15" aria-label="<?= I18N::translate('Zoom in') ?>">+</button>
+                </div>
+                <div class="tree-view-tools">
+                    <button type="button" class="tree-tool" data-action="fit" aria-label="<?= I18N::translate('Fit') ?>">
+                        <svg class="fm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
+                        <span><?= I18N::translate('Fit') ?></span>
+                    </button>
+                    <button type="button" class="tree-tool" data-action="center" aria-label="<?= I18N::translate('Center') ?>">
+                        <svg class="fm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+                        <span><?= I18N::translate('Center') ?></span>
+                    </button>
+                    <button type="button" class="tree-tool" data-action="expand" aria-label="<?= I18N::translate('Full screen') ?>">
+                        <svg class="fm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5M8 21H3v-5"/></svg>
+                        <span><?= I18N::translate('Full screen') ?></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="tree-viewport" id="tree-viewport" tabindex="0" role="region" aria-label="<?= I18N::translate('Family tree') ?>"></div>
+        <div class="tree-legend" id="tree-legend"></div>
+    </div>
+</section>
+<?php if ($tree_script !== '') : ?>
+    <?php View::push('javascript') ?>
+        <script src="<?= e($tree_script) ?>"></script>
+    <?php View::endpush() ?>
+<?php endif ?>

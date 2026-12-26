@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\Menu;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+
+/**
+ * @var Menu                 $menu
+ * @var ModuleThemeInterface $theme
+ */
+
+$icon = method_exists($theme, 'icon') && method_exists($theme, 'menuIcon')
+    ? $theme->icon($theme->menuIcon($menu->getClass()))
+    : '';
+
+?>
+<?php if ($menu->getSubmenus() !== []) : ?>
+    <details class="fm-nav-group <?= e($menu->getClass()) ?>">
+        <summary class="fm-nav-item">
+            <?= $icon ?>
+            <span><?= $menu->getLabel() ?></span>
+        </summary>
+        <div class="fm-nav-sub">
+            <?php foreach ($menu->getSubmenus() as $submenu) : ?>
+                <a
+                    class="fm-nav-subitem <?= e($submenu->getClass()) ?>"
+                    href="<?= e($submenu->getLink()) ?>"
+                    <?php foreach ($submenu->getAttrs() as $key => $value) : ?>
+                        <?= e($key) ?>="<?= e($value) ?>"
+                    <?php endforeach ?>
+                >
+                    <?= $submenu->getLabel() ?>
+                </a>
+            <?php endforeach ?>
+        </div>
+    </details>
+<?php else : ?>
+    <a
+        class="fm-nav-item <?= e($menu->getClass()) ?>"
+        href="<?= e($menu->getLink()) ?>"
+        <?php foreach ($menu->getAttrs() as $key => $value) : ?>
+            <?= e($key) ?>="<?= e($value) ?>"
+        <?php endforeach ?>
+    >
+        <?= $icon ?>
+        <span><?= $menu->getLabel() ?></span>
+    </a>
+<?php endif ?>

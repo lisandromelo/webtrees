@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\I18N;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Tree;
+use Illuminate\Support\Collection;
+
+/**
+ * @var Collection<int,string> $main_blocks
+ * @var Collection<int,string> $side_blocks
+ * @var Tree                   $tree
+ */
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+$chart = method_exists($theme, 'treeUrl') ? $theme->treeUrl($tree) : '#';
+$people = method_exists($theme, 'peopleUrl') ? $theme->peopleUrl($tree) : '#';
+$search = method_exists($theme, 'searchUrl') ? $theme->searchUrl($tree) : '#';
+$cover = method_exists($theme, 'coverUrl') ? $theme->coverUrl() : '';
+$icon = static fn (string $name): string => method_exists($theme, 'icon') ? $theme->icon($name) : '';
+
+$features = [
+    [$chart, 'tree', I18N::translate('Family tree'), I18N::translate('Explore origins, ancestors and descendants.')],
+    [$people, 'people', I18N::translate('Individuals'), I18N::translate('Find relatives by name and browse the family lists.')],
+    [$chart, 'chart', I18N::translate('Charts'), I18N::translate('See ancestors, descendants and other family charts.')],
+    [$search, 'search', I18N::translate('Search'), I18N::translate('Search people, families and places.')],
+];
+
+?>
+<section class="fm-hero">
+    <div class="fm-hero-copy">
+        <span class="fm-hero-kicker"><?= I18N::translate('Welcome to our family') ?></span>
+        <h1><?= I18N::translate('Our roots, our history.') ?></h1>
+        <p><?= I18N::translate('Meet the generations, discover the relationships and keep the stories that bring us together.') ?></p>
+        <a class="fm-btn fm-btn-light" href="<?= e($chart) ?>"><?= $icon('tree') ?><?= I18N::translate('Explore the tree') ?></a>
+    </div>
+    <div class="fm-hero-img" style="<?= $cover !== '' ? 'background-image:url(' . e($cover) . ')' : '' ?>" role="img" aria-label="<?= e($tree->title()) ?>"></div>
+</section>
+
+<section class="fm-section">
+    <div class="fm-section-head">
+        <h2><?= I18N::translate('Discover the family') ?></h2>
+    </div>
+    <div class="fm-feature-grid">
+        <?php foreach ($features as [$url, $icon_name, $title, $text]) : ?>
+            <a class="fm-feature" href="<?= e($url) ?>">
+                <span class="fm-feature-icon"><?= $icon($icon_name) ?></span>
+                <strong><?= $title ?></strong>
+                <p><?= $text ?></p>
+            </a>
+        <?php endforeach ?>
+    </div>
+</section>
+
+<div class="fm-home-blocks row">
+    <?php if ($main_blocks->isEmpty() || $side_blocks->isEmpty()) : ?>
+        <div class="col-md-12 wt-main-blocks">
+            <?php foreach ($main_blocks->concat($side_blocks) as $block_id => $block) : ?>
+                <?= view('tree-page-block', ['block_id' => $block_id, 'block' => $block, 'tree' => $tree]) ?>
+            <?php endforeach ?>
+        </div>
+    <?php else : ?>
+        <div class="col-md-8 wt-main-blocks">
+            <?php foreach ($main_blocks as $block_id => $block) : ?>
+                <?= view('tree-page-block', ['block_id' => $block_id, 'block' => $block, 'tree' => $tree]) ?>
+            <?php endforeach ?>
+        </div>
+        <div class="col-md-4 wt-side-blocks">
+            <?php foreach ($side_blocks as $block_id => $block) : ?>
+                <?= view('tree-page-block', ['block_id' => $block_id, 'block' => $block, 'tree' => $tree]) ?>
+            <?php endforeach ?>
+        </div>
+    <?php endif ?>
+</div>

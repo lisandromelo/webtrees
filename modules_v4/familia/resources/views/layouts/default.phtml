@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\FlashMessages;
+use Fisharebest\Webtrees\Http\Controllers\SearchQuickAction;
+use Fisharebest\Webtrees\I18N;
+use Fisharebest\Webtrees\Module\ModuleFooterInterface;
+use Fisharebest\Webtrees\Module\ModuleGlobalInterface;
+use Fisharebest\Webtrees\Module\ModuleInterface;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\View;
+use Fisharebest\Webtrees\Webtrees;
+use Illuminate\Support\Collection;
+use Psr\Http\Message\ServerRequestInterface;
+
+/**
+ * @var string                          $content
+ * @var string|null                     $meta_description
+ * @var string|null                     $meta_robots
+ * @var Collection<int,ModuleInterface> $modules
+ * @var ServerRequestInterface          $request
+ * @var ModuleThemeInterface            $theme
+ * @var string|null                     $title
+ * @var Tree|null                       $tree
+ */
+
+$section = method_exists($theme, 'currentSection') ? $theme->currentSection() : '';
+$home    = method_exists($theme, 'homeUrl') ? $theme->homeUrl($tree) : '#';
+$chart   = method_exists($theme, 'treeUrl') ? $theme->treeUrl($tree) : $home;
+$people  = method_exists($theme, 'peopleUrl') ? $theme->peopleUrl($tree) : $home;
+$search  = method_exists($theme, 'searchUrl') ? $theme->searchUrl($tree) : $home;
+$script  = method_exists($theme, 'scriptUrl') ? $theme->scriptUrl() : '';
+$icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $theme->icon($name) : '';
+
+?>
+<!DOCTYPE html>
+<html dir="<?= I18N::textDirection()->value ?>" lang="<?= I18N::languageTag() ?>" data-bs-theme="<?= $theme->bootstrapColorScheme() ?>">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="csrf" content="<?= e(csrf_token()) ?>">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="theme-color" content="#234a3c">
+        <meta name="robots" content="<?= e($meta_robots ?? 'noindex,nofollow') ?>">
+        <meta name="generator" content="<?= e(Webtrees::NAME) ?> <?= e(Webtrees::VERSION) ?>">
+        <meta name="description" content="<?= $meta_description ?? '' ?>">
+
+        <title>
+            <?= str_contains($content ?? '', 'id="fm-tree-app"')
+                ? e(I18N::translate('Family tree'))
+                : strip_tags($title ?? Webtrees::NAME) ?>
+            <?php if ($tree !== null && $tree->getPreference('META_TITLE') !== '') : ?>
+                – <?= e($tree->getPreference('META_TITLE')) ?>
+            <?php endif ?>
+        </title>
+
+        <link rel="stylesheet" href="<?= e(asset('css/vendor.min.css')) ?>">
+        <?php foreach ($theme->stylesheets() as $stylesheet) : ?>
+            <link rel="stylesheet" href="<?= e($stylesheet) ?>">
+        <?php endforeach ?>
+
+        <?= View::stack('styles') ?>
+        <?= $modules->whereInstanceOf(ModuleGlobalInterface::class)->map(static fn (ModuleGlobalInterface $module): string => $module->headContent())->implode('') ?>
+    </head>
+    <body class="wt-global wt-theme-<?= e($theme->name()) ?> wt-route-<?= e(basename(strtr((string) $request->getAttribute('route')?->controller, ['\\' => '/']))) ?> fm-app">
+        <a class="visually-hidden visually-hidden-focusable btn btn-info btn-sm fm-skip" href="#content">
+            <?= I18N::translate('Skip to content') ?>
+        </a>
+
+        <aside class="fm-sidebar d-print-none">
+            <a class="fm-brand" href="<?= e($home) ?>">
+                <span>
+                    <strong><?= $tree !== null ? e($tree->title()) : e(Webtrees::NAME) ?></strong>
+                    <small><?= I18N::translate('Family') ?></small>
+                </span>
+            </a>
+
+            <?php if ($tree !== null) : ?>
+                <nav class="fm-nav" aria-label="<?= I18N::translate('Main navigation') ?>">
+                    <a class="fm-nav-item<?= $section === 'home' ? ' active' : '' ?>" href="<?= e($home) ?>"><?= $icon('home') ?><span><?= I18N::translate('Home') ?></span></a>
+                    <a class="fm-nav-item<?= $section === 'tree' ? ' active' : '' ?>" href="<?= e($chart) ?>"><?= $icon('tree') ?><span><?= I18N::translate('Family tree') ?></span></a>
+                    <a class="fm-nav-item<?= $section === 'people' ? ' active' : '' ?>" href="<?= e($people) ?>"><?= $icon('people') ?><span><?= I18N::translate('Individuals') ?></span></a>
+                    <?php foreach ($theme->genealogyMenu($tree) as $menu) : ?>
+                        <?php if (!str_contains($menu->getClass(), 'menu-tree')) : ?>
+                            <?= view('familia::nav-item', ['menu' => $menu, 'theme' => $theme]) ?>
+                        <?php endif ?>
+                    <?php endforeach ?>
+                </nav>
+            <?php endif ?>
+
+            <div class="fm-side-bottom">
+                <?php foreach ($theme->userMenu($tree) as $menu) : ?>
+                    <?= view('familia::nav-item', ['menu' => $menu, 'theme' => $theme]) ?>
+                <?php endforeach ?>
+            </div>
+        </aside>
+
+        <div class="fm-layout">
+            <header class="fm-header d-print-none">
+                <a class="fm-mobile-brand" href="<?= e($home) ?>">
+                    <span><?= $tree !== null ? e($tree->title()) : e(Webtrees::NAME) ?></span>
+                </a>
+
+                <?php if ($tree !== null) : ?>
+                    <form method="post" action="<?= e(route(SearchQuickAction::class, ['tree' => $tree->name()])) ?>" class="fm-header-search" role="search">
+                        <?= $icon('search') ?>
+                        <label class="visually-hidden" for="quick-search"><?= I18N::translate('Search') ?></label>
+                        <input type="search" id="quick-search" name="query" placeholder="<?= I18N::translate('Search') ?>" autocomplete="off">
+                        <?= csrf_field() ?>
+                    </form>
+                <?php endif ?>
+
+                <div class="fm-top-actions">
+                    <?php foreach ($theme->userMenu($tree) as $menu) : ?>
+                        <?php if ($menu->getSubmenus() !== []) : ?>
+                            <div class="dropdown">
+                                <button class="fm-text-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    <?= $menu->getLabel() ?>
+                                </button>
+                                <div class="dropdown-menu dropdown-menu-end">
+                                    <?php foreach ($menu->getSubmenus() as $submenu) : ?>
+                                        <a class="dropdown-item <?= e($submenu->getClass()) ?>" href="<?= e($submenu->getLink()) ?>"
+                                            <?php foreach ($submenu->getAttrs() as $key => $value) : ?>
+                                                <?= e($key) ?>="<?= e($value) ?>"
+                                            <?php endforeach ?>
+                                        ><?= $submenu->getLabel() ?></a>
+                                    <?php endforeach ?>
+                                </div>
+                            </div>
+                        <?php else : ?>
+                            <a class="fm-text-button" href="<?= e($menu->getLink()) ?>"
+                                <?php foreach ($menu->getAttrs() as $key => $value) : ?>
+                                    <?= e($key) ?>="<?= e($value) ?>"
+                                <?php endforeach ?>
+                            ><?= $menu->getLabel() ?></a>
+                        <?php endif ?>
+                    <?php endforeach ?>
+                </div>
+            </header>
+
+            <main id="content" class="fm-main">
+                <div class="flash-messages">
+                    <?php foreach (FlashMessages::getMessages() as $message) : ?>
+                        <div class="alert alert-<?= e($message->status) ?> alert-dismissible" role="alert">
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= I18N::translate('close') ?>"></button>
+                            <?= $message->text ?>
+                        </div>
+                    <?php endforeach ?>
+                </div>
+
+                <?= $content ?>
+            </main>
+
+            <footer class="fm-footer d-print-none">
+                <?= $modules->whereInstanceOf(ModuleFooterInterface::class)->map(static fn (ModuleFooterInterface $module): string => $module->getFooter($request))->implode('') ?>
+            </footer>
+        </div>
+
+        <?php if ($tree !== null) : ?>
+            <nav class="fm-bottom-nav d-print-none" aria-label="<?= I18N::translate('Main navigation') ?>">
+                <a class="<?= $section === 'home' ? 'active' : '' ?>" href="<?= e($home) ?>"><?= $icon('home') ?><span><?= I18N::translate('Home') ?></span></a>
+                <a class="<?= $section === 'tree' ? 'active' : '' ?>" href="<?= e($chart) ?>"><?= $icon('tree') ?><span><?= I18N::translate('Family tree') ?></span></a>
+                <a class="<?= $section === 'people' ? 'active' : '' ?>" href="<?= e($people) ?>"><?= $icon('people') ?><span><?= I18N::translate('Individuals') ?></span></a>
+                <a class="<?= $section === 'search' ? 'active' : '' ?>" href="<?= e($search) ?>"><?= $icon('search') ?><span><?= I18N::translate('Search') ?></span></a>
+                <button type="button" class="fm-more-toggle" data-fm-more aria-expanded="false" aria-controls="fm-more-sheet"><?= $icon('more') ?><span><?= I18N::translate('More') ?></span></button>
+            </nav>
+
+            <div class="fm-more-sheet d-print-none" id="fm-more-sheet" hidden>
+                <div class="fm-more-card" role="dialog" aria-modal="true" aria-labelledby="fm-more-title">
+                    <div class="fm-more-head">
+                        <h2 id="fm-more-title"><?= I18N::translate('More') ?></h2>
+                        <button type="button" class="fm-icon-button" data-fm-more-close aria-label="<?= I18N::translate('Close menu') ?>"><?= $icon('close') ?></button>
+                    </div>
+                    <nav class="fm-nav">
+                        <?php foreach ($theme->genealogyMenu($tree) as $menu) : ?>
+                            <?php if (!str_contains($menu->getClass(), 'menu-tree')) : ?>
+                                <?= view('familia::nav-item', ['menu' => $menu, 'theme' => $theme]) ?>
+                            <?php endif ?>
+                        <?php endforeach ?>
+                        <?php foreach ($theme->userMenu($tree) as $menu) : ?>
+                            <?= view('familia::nav-item', ['menu' => $menu, 'theme' => $theme]) ?>
+                        <?php endforeach ?>
+                    </nav>
+                </div>
+            </div>
+        <?php endif ?>
+
+        <script src="<?= e(asset('js/vendor.min.js')) ?>"></script>
+        <script src="<?= e(asset('js/i18n/' . I18N::languageTag() . '.js')) ?>"></script>
+        <script src="<?= e(asset('js/webtrees.min.js')) ?>"></script>
+        <?php if ($script !== '') : ?>
+            <script src="<?= e($script) ?>"></script>
+        <?php endif ?>
+
+        <?= View::stack('javascript') ?>
+        <?= $modules->whereInstanceOf(ModuleGlobalInterface::class)->map(static fn (ModuleGlobalInterface $module): string => $module->bodyContent())->implode('') ?>
+    </body>
+</html>

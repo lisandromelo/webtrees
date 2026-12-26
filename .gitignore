@@ -2,7 +2,11 @@
 
 /build
 
-/modules_v4/
+/modules_v4/*
+!/modules_v4/README.md
+!/modules_v4/familia/
+!/modules_v4/family-visitor-links/
+!/modules_v4/melo-pwa-photos/
 
 /node_modules/
 
