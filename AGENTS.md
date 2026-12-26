@@ -5,7 +5,7 @@ Notas para quem for alterar este checkout. A versão de trabalho é a de desenvo
 ## Versão-base
 
 - webtrees **2.3.0-dev** (`app/Webtrees.php`, `VERSION`).
-- Branch de trabalho: **main**.
+- Branch de trabalho: **feature/family-visitor-links**. Consulte PROJECT_CONTEXT.md, ROADMAP.md e DEPLOY.md.
 - Esquema atual: `SCHEMA_VERSION = 46` em `app/Webtrees.php`. Migrations em `app/Schema/`.
 - Não trocar o checkout para uma tag estável nem montar outra instalação a partir de outra versão.
 
