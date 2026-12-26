@@ -29,7 +29,7 @@ use function hash;
 use function bin2hex;
 use function time;
 
-class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface, ModuleCustomInterface
+return new class extends AbstractModule implements ModuleConfigInterface, ModuleCustomInterface
 {
     use ModuleConfigTrait;
     use ModuleCustomTrait;
@@ -339,6 +339,4 @@ class FamilyVisitorLinks extends AbstractModule implements ModuleConfigInterface
 
         return Registry::timestampFactory()->fromString($value)->translatedFormat($format);
     }
-}
-
-return new FamilyVisitorLinks();
+};
