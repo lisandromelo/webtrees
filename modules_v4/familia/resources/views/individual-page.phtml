@@ -1,0 +1,117 @@
+<?php
+
+use Fisharebest\Webtrees\Http\Controllers\AddChildToFamily;
+use Fisharebest\Webtrees\Http\Controllers\AddNewFact;
+use Fisharebest\Webtrees\Http\Controllers\AddParentToIndividual;
+use Fisharebest\Webtrees\Http\Controllers\AddSpouseToIndividual;
+use Fisharebest\Webtrees\Http\Controllers\AddChildToIndividual;
+use Fisharebest\Webtrees\Http\Controllers\EditFact;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Session;
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+if (!$theme->simpleView()) {
+    echo view('::individual-page', compact('record', 'tree', 'age', 'users', 'shares', 'clipboard_facts', 'sidebars', 'tabs', 'individual_media', 'can_upload_media'));
+    return;
+}
+$params = ['tree' => $tree->name(), 'xref' => $record->xref(), 'url' => $record->url()];
+$key = 'familia_person_' . $tree->id();
+if (\Fisharebest\Webtrees\Auth::id() === null && ($_GET['familia_me'] ?? '') === '1' && $record->canShowName()) {
+    Session::put($key, $record->xref());
+}
+$reference = $theme->personalProfile($tree);
+?>
+<?= view('individual-page-pending', ['record' => $record]) ?>
+<article class="fm-profile">
+    <div class="row">
+        <?= view('individual-page-images', compact('record', 'tree', 'individual_media', 'can_upload_media')) ?>
+        <div class="col">
+            <h1><?= $record->fullName() ?></h1>
+            <p><?= $record->lifespan() ?></p>
+            <div class="fm-actions">
+                <a href="<?= e($theme->treeChartUrl($record, 'both')) ?>">Ver na árvore</a>
+                <a href="<?= e($theme->relationshipUrl($record, $reference)) ?>">Como somos parentes?</a>
+                <?php if (\Fisharebest\Webtrees\Auth::id() === null && $record->canShowName() && $reference !== $record) : ?>
+                    <a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_me=1') ?>">Este é meu perfil</a>
+                <?php endif ?>
+                <?php if ($record->canEdit() && $can_upload_media) : ?>
+                    <a href="<?= e(route(AddNewFact::class, $params + ['fact' => 'OBJE'])) ?>">Adicionar foto</a>
+                <?php endif ?>
+            </div>
+        </div>
+    </div>
+    <?php if ($record->canEdit()) : ?>
+        <details class="mt-3">
+            <summary>Editar perfil</summary>
+            <div class="fm-actions">
+                <?php foreach (['NAME' => 'Nome', 'BIRT' => 'Nascimento', 'DEAT' => 'Falecimento'] as $tag => $label) : ?>
+                    <?php $fact = $record->facts([$tag])->first(); ?>
+                    <?php if ($fact?->canEdit()) : ?>
+                        <a href="<?= e(route(EditFact::class, $params + ['fact_id' => $fact->id()])) ?>"><?= $label ?></a>
+                    <?php elseif ($fact === null && $tag !== 'NAME') : ?>
+                        <a href="<?= e(route(AddNewFact::class, $params + ['fact' => $tag])) ?>">Adicionar <?= strtolower($label) ?></a>
+                    <?php endif ?>
+                <?php endforeach ?>
+            </div>
+        </details>
+    <?php endif ?>
+    <?php if ($individual_media->isNotEmpty()) : ?>
+        <h2 class="mt-4">Fotos</h2>
+        <div class="fm-photos" data-gallery>
+            <?php foreach ($individual_media as $file) : ?>
+                <a data-photo href="<?= e($file->media()->url()) ?>"><img loading="lazy" src="<?= e($file->imageUrl(160, 160, 'crop')) ?>" alt="<?= e($file->title()) ?>"></a>
+            <?php endforeach ?>
+        </div>
+    <?php endif ?>
+    <h2 class="mt-4">Família</h2>
+    <?php if ($record->canEdit()) : ?>
+        <details>
+            <summary>Adicionar familiar</summary>
+            <div class="fm-actions">
+                <a href="<?= e(route(AddParentToIndividual::class, $params + ['sex' => 'M'])) ?>">Pai</a>
+                <a href="<?= e(route(AddParentToIndividual::class, $params + ['sex' => 'F'])) ?>">Mãe</a>
+                <a href="<?= e(route(AddSpouseToIndividual::class, $params)) ?>">Cônjuge</a>
+                <a href="<?= e(route(AddChildToIndividual::class, $params + ['sex' => 'U'])) ?>">Filho com outro responsável desconhecido</a>
+            </div>
+        </details>
+    <?php endif ?>
+    <?php foreach ($record->childFamilies() as $family) : ?>
+        <h3>Pais</h3>
+        <div class="fm-actions">
+            <?php foreach ($family->spouses() as $parent) : ?>
+                <a href="<?= e($parent->url()) ?>"><?= $parent->fullName() ?></a>
+            <?php endforeach ?>
+        </div>
+        <h3 class="mt-3">Irmãos</h3>
+        <div class="fm-actions">
+            <?php foreach ($family->children() as $sibling) : ?>
+                <?php if ($sibling->xref() !== $record->xref()) : ?>
+                    <a href="<?= e($sibling->url()) ?>"><?= $sibling->fullName() ?></a>
+                <?php endif ?>
+            <?php endforeach ?>
+            <?php if ($family->canEdit()) : ?>
+                <a href="<?= e(route(AddChildToFamily::class, ['tree' => $tree->name(), 'xref' => $family->xref(), 'sex' => 'U', 'url' => $record->url()])) ?>">Adicionar irmão ou irmã</a>
+            <?php endif ?>
+        </div>
+    <?php endforeach ?>
+    <?php foreach ($record->spouseFamilies() as $family) : ?>
+        <h3 class="mt-3"><?= $family->fullName() ?></h3>
+        <div class="fm-actions">
+            <?php foreach ($family->spouses() as $spouse) : ?>
+                <?php if ($spouse->xref() !== $record->xref()) : ?>
+                    <a href="<?= e($spouse->url()) ?>"><?= $spouse->fullName() ?></a>
+                <?php endif ?>
+            <?php endforeach ?>
+            <?php foreach ($family->children() as $child) : ?>
+                <a href="<?= e($child->url()) ?>"><?= $child->fullName() ?></a>
+            <?php endforeach ?>
+            <?php if ($family->canEdit()) : ?>
+                <a href="<?= e(route(AddChildToFamily::class, ['tree' => $tree->name(), 'xref' => $family->xref(), 'sex' => 'U', 'url' => $record->url()])) ?>">Adicionar filho ou filha</a>
+            <?php endif ?>
+        </div>
+    <?php endforeach ?>
+    <h2 class="mt-4"><?= $record->canEdit() ? 'História, fotos e inclusão de familiares' : 'História e fotos' ?></h2>
+    <?= view('individual-page-tabs', compact('record', 'tabs')) ?>
+</article>
+<?= view('modals/ajax') ?>

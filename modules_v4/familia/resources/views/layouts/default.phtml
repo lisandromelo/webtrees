@@ -32,6 +32,13 @@ $chart   = method_exists($theme, 'treeUrl') ? $theme->treeUrl($tree) : $home;
 $people  = method_exists($theme, 'peopleUrl') ? $theme->peopleUrl($tree) : $home;
 $search  = method_exists($theme, 'searchUrl') ? $theme->searchUrl($tree) : $home;
 $script  = method_exists($theme, 'scriptUrl') ? $theme->scriptUrl() : '';
+$simple = $tree !== null && $theme->simpleView();
+$query = $request->getQueryParams();
+$query['familia_view'] = $simple ? 'professional' : 'simple';
+$switch = $request->getUri()->withQuery(http_build_query($query));
+if (isset($query['route'])) {
+    $switch = $switch->withPath((string) parse_url($home, PHP_URL_PATH));
+}
 $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $theme->icon($name) : '';
 
 ?>
@@ -68,6 +75,9 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
             <?= I18N::translate('Skip to content') ?>
         </a>
 
+        <?php if ($simple) : ?>
+            <style>body.fm-app .fm-layout{margin:0} .fm-app .fm-header{flex-wrap:wrap;height:auto} .fm-app .fm-mobile-brand{display:block} .fm-app .fm-header-search{display:none}</style>
+        <?php else : ?>
         <aside class="fm-sidebar d-print-none">
             <a class="fm-brand" href="<?= e($home) ?>">
                 <span>
@@ -95,6 +105,7 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                 <?php endforeach ?>
             </div>
         </aside>
+        <?php endif ?>
 
         <div class="fm-layout">
             <header class="fm-header d-print-none">
@@ -112,6 +123,9 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                 <?php endif ?>
 
                 <div class="fm-top-actions">
+                    <?php if ($tree !== null) : ?>
+                        <a class="fm-text-button" href="<?= e((string) $switch) ?>"><?= $simple ? 'Visão profissional' : 'Visão simplificada' ?></a>
+                    <?php endif ?>
                     <?php foreach ($theme->userMenu($tree) as $menu) : ?>
                         <?php if ($menu->getSubmenus() !== []) : ?>
                             <div class="dropdown">
@@ -138,8 +152,15 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                     <?php endforeach ?>
                 </div>
             </header>
+            <?php if ($simple) : ?>
+                <nav class="fm-simple-nav d-print-none">
+                    <?php foreach (['Início' => $home, 'Árvore' => $chart, 'Pessoas' => $people, 'Memórias' => $theme->memoriesUrl($tree)] as $label => $url) : ?>
+                        <a href="<?= e($url) ?>"><?= $label ?></a>
+                    <?php endforeach ?>
+                </nav>
+            <?php endif ?>
 
-            <main id="content" class="fm-main">
+            <main id="content" class="fm-main<?= $simple ? ' fm-simple' : '' ?>">
                 <div class="flash-messages">
                     <?php foreach (FlashMessages::getMessages() as $message) : ?>
                         <div class="alert alert-<?= e($message->status) ?> alert-dismissible" role="alert">
@@ -148,6 +169,11 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                         </div>
                     <?php endforeach ?>
                 </div>
+                <?php if ($simple && $section === 'people' && !str_contains($content, 'id="fm-people"') && \Fisharebest\Webtrees\Auth::isManager($tree)) : ?>
+                    <div class="fm-actions mb-3">
+                        <a href="<?= e(route(\Fisharebest\Webtrees\Http\Controllers\AddUnlinked::class, ['tree' => $tree->name(), 'url' => $people])) ?>">Adicionar pessoa</a>
+                    </div>
+                <?php endif ?>
 
                 <?= $content ?>
             </main>
@@ -157,7 +183,7 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
             </footer>
         </div>
 
-        <?php if ($tree !== null) : ?>
+        <?php if ($tree !== null && !$simple) : ?>
             <nav class="fm-bottom-nav d-print-none" aria-label="<?= I18N::translate('Main navigation') ?>">
                 <a class="<?= $section === 'home' ? 'active' : '' ?>" href="<?= e($home) ?>"><?= $icon('home') ?><span><?= I18N::translate('Home') ?></span></a>
                 <a class="<?= $section === 'tree' ? 'active' : '' ?>" href="<?= e($chart) ?>"><?= $icon('tree') ?><span><?= I18N::translate('Family tree') ?></span></a>
@@ -186,10 +212,17 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
             </div>
         <?php endif ?>
 
+        <?php if ($simple && !str_contains($content, 'id="wt-ajax-modal"')) : ?>
+            <?= view('modals/ajax') ?>
+        <?php endif ?>
         <script src="<?= e(asset('js/vendor.min.js')) ?>"></script>
         <script src="<?= e(asset('js/i18n/' . I18N::languageTag() . '.js')) ?>"></script>
         <script src="<?= e(asset('js/webtrees.min.js')) ?>"></script>
         <?php if ($script !== '') : ?>
+            <?php if ($simple) : ?>
+                <script src="<?= e($theme->assetUrl('js/photos.js')) ?>"></script>
+            <?php endif ?>
+            <script src="<?= e($theme->assetUrl('js/profile.js')) ?>"></script>
             <script src="<?= e($script) ?>"></script>
         <?php endif ?>
 

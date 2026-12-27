@@ -13,6 +13,7 @@ use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Session;
 use Fisharebest\Webtrees\Services\ModuleService;
 use Fisharebest\Webtrees\Tree;
 use Fisharebest\Webtrees\Validator;
@@ -70,6 +71,9 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         View::registerNamespace('familia', $this->resourcesFolder() . 'views/');
         View::registerCustomView('::layouts/default', 'familia::layouts/default');
         View::registerCustomView('::tree-page', 'familia::tree-page');
+        View::registerCustomView('::individual-page', 'familia::individual-page');
+        View::registerCustomView('::media-page', 'familia::media-page');
+        View::registerCustomView('::modules/media-list/page', 'familia::gallery');
         View::registerCustomView('::modules/hourglass-chart/page', 'familia::hourglass-page');
     }
 
@@ -165,6 +169,38 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             : route(HomePage::class);
     }
 
+    public function personalProfile(Tree $tree): Individual|null
+    {
+        $xref = Auth::id() === null
+            ? Session::get('familia_person_' . $tree->id(), '')
+            : $tree->getUserPreference(Auth::user(), \Fisharebest\Webtrees\Contracts\UserInterface::PREF_TREE_ACCOUNT_XREF);
+        $person = Registry::individualFactory()->make((string) $xref, $tree);
+
+        return $person?->canShowName() ? $person : null;
+    }
+
+    public function simpleView(): bool
+    {
+        $mode = Registry::container()->get(ServerRequestInterface::class)->getQueryParams()['familia_view'] ?? null;
+        if (in_array($mode, ['simple', 'professional'], true)) {
+            Session::put('familia_view', $mode);
+        }
+        return Session::get('familia_view') !== 'professional';
+    }
+
+    public function memoriesUrl(Tree $tree): string
+    {
+        return Registry::container()->get(MediaListModule::class)->listUrl($tree, $this->simpleView() ? ['go' => 1, 'subdirs' => 1, 'max' => 40] : []);
+    }
+
+    public function relationshipUrl(Individual $person, Individual|null $reference = null): string
+    {
+        return Registry::container()->get(RelationshipsChartModule::class)->chartUrl(
+            $person,
+            $reference === null ? [] : ['xref2' => $reference->xref()]
+        );
+    }
+
     public function treeUrl(Tree|null $tree): string
     {
         if (!$tree instanceof Tree) {
@@ -173,7 +209,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
 
         $individual = $tree->significantIndividual(Auth::user());
 
-        return $this->treeChartUrl($this->visibleChartIndividual($individual));
+        return $this->treeChartUrl($this->visibleChartIndividual($individual), 'both');
     }
 
     public function peopleUrl(Tree|null $tree): string
@@ -182,6 +218,9 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             return $this->homeUrl($tree);
         }
 
+        if ($this->simpleView()) {
+            return route(ModuleAction::class, ['module' => $this->name(), 'action' => 'People', 'tree' => $tree->name()]);
+        }
         $list = Registry::container()->get(IndividualListModule::class);
 
         return $list instanceof IndividualListModule
@@ -238,7 +277,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
 
         return match (true) {
             $base === 'TreePage' => 'home',
-            $base === 'IndividualListModule' => 'people',
+            $base === 'IndividualListModule' || ($base === 'ModuleAction' && $action === 'People') => 'people',
             str_contains($base, 'Search') => 'search',
             str_contains($base, 'Chart') => 'tree',
             $base === 'ModuleAction' && $action === 'Chart' => 'tree',
@@ -299,6 +338,31 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             'title'      => I18N::translate('Family tree') . ' · ' . strip_tags($individual->fullName()),
             'tree'       => $tree,
         ]);
+    }
+
+    public function getPeopleAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $list = Registry::container()->get(IndividualListModule::class);
+        Auth::checkComponentAccess($list, ModuleListInterface::class, $tree, Auth::user());
+        if (!$this->simpleView()) {
+            return redirect($list->listUrl($tree));
+        }
+        return $this->viewResponse('familia::people', [
+            'title' => 'Pessoas',
+            'tree' => $tree,
+            'theme' => $this,
+            'reference' => $this->personalProfile($tree),
+        ]);
+    }
+
+    public function getProfileAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $xref = Validator::queryParams($request)->isXref()->string('xref');
+        $person = Auth::checkIndividualAccess(Registry::individualFactory()->make($xref, $tree), false, true);
+
+        return response(TreeGraph::profile($person, $this->personalProfile($tree)), headers: ['cache-control' => 'private, no-store']);
     }
 
     public function getTreeDataAction(ServerRequestInterface $request): ResponseInterface

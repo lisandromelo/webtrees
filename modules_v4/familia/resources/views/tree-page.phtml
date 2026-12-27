@@ -19,6 +19,10 @@ $chart = method_exists($theme, 'treeUrl') ? $theme->treeUrl($tree) : '#';
 $people = method_exists($theme, 'peopleUrl') ? $theme->peopleUrl($tree) : '#';
 $search = method_exists($theme, 'searchUrl') ? $theme->searchUrl($tree) : '#';
 $cover = method_exists($theme, 'coverUrl') ? $theme->coverUrl() : '';
+if ($theme->simpleView()) {
+    echo view('familia::welcome', ['tree' => $tree, 'theme' => $theme]);
+    return;
+}
 $icon = static fn (string $name): string => method_exists($theme, 'icon') ? $theme->icon($name) : '';
 
 $features = [

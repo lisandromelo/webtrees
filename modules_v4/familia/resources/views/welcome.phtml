@@ -1,0 +1,112 @@
+<?php
+
+use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\Http\Controllers\SearchQuickAction;
+use Fisharebest\Webtrees\Http\Controllers\AddUnlinked;
+use Fisharebest\Webtrees\DB;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\CalendarService;
+use Fisharebest\Webtrees\Services\LinkedRecordService;
+use Fisharebest\Webtrees\Enums\ChangeStatus;
+use Fisharebest\Webtrees\Module\FamilyListModule;
+use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Media;
+
+$me = $theme->personalProfile($tree);
+$personal = $me !== null;
+$person = $personal ? $me : $tree->significantIndividual(Auth::user());
+$today = Registry::timestampFactory()->todayJulianDay();
+$events = Registry::container()->get(CalendarService::class)
+    ->getEventsList($today, $today + 30, 'BIRT|MARR', true, 'anniv', $tree)->take(8);
+$media = DB::table('media')->where('m_file', $tree->id())->orderBy('m_id')->get()
+    ->map(Registry::mediaFactory()->mapper($tree))
+    ->filter(static fn ($item) => $item?->canShow() && $item->firstImageFile() !== null)->values();
+$featured = $media->isEmpty() ? null : $media[$today % $media->count()];
+$changes = DB::table('change')->where('gedcom_id', $tree->id())
+    ->where('status', ChangeStatus::Accepted->value)->orderByDesc('change_id')->limit(60)->get()
+    ->unique('xref')->map(static fn ($row) => [
+        'item' => Registry::gedcomRecordFactory()->make($row->xref, $tree),
+        'date' => Registry::timestampFactory()->fromString($row->change_time)->format('d/m/Y'),
+        'new' => $row->old_gedcom === null || $row->old_gedcom === '',
+    ])->filter(static fn ($entry) => $entry['item']?->canShow() && ($entry['item'] instanceof Individual || $entry['item'] instanceof Media))->take(6);
+$counts = [
+    'Pessoas' => [$theme->peopleUrl($tree), DB::table('individuals')->where('i_file', $tree->id())->count()],
+    'Famílias' => [Registry::container()->get(FamilyListModule::class)->listUrl($tree), DB::table('families')->where('f_file', $tree->id())->count()],
+    'Fotos' => [$theme->memoriesUrl($tree), $media->count()],
+];
+?>
+<section class="fm-home-top">
+    <h1><?= e($tree->title()) ?></h1>
+    <form method="post" action="<?= e(route(SearchQuickAction::class, ['tree' => $tree->name()])) ?>">
+        <?= csrf_field() ?>
+        <input class="form-control" type="search" name="query" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
+        <button class="fm-btn">Buscar</button>
+    </form>
+</section>
+<div class="fm-actions">
+    <a href="<?= e($personal ? $theme->treeChartUrl($person, 'both') : $theme->treeUrl($tree)) ?>"><?= $personal ? 'Minha árvore' : 'Explorar a árvore' ?></a>
+    <?php if ($personal || Auth::id() === null) : ?>
+        <a href="<?= e($personal ? $person->url() : $theme->peopleUrl($tree)) ?>"><?= $personal ? 'Meu perfil' : 'Escolher meu perfil' ?></a>
+    <?php endif ?>
+    <a href="<?= e($theme->relationshipUrl($person)) ?>">Ver parentesco</a>
+    <?php if (Auth::isManager($tree)) : ?>
+        <a href="<?= e(route(AddUnlinked::class, ['tree' => $tree->name(), 'url' => $theme->peopleUrl($tree)])) ?>">Adicionar pessoa</a>
+    <?php endif ?>
+</div>
+<div class="fm-home-grid">
+    <section>
+        <h2>Memória do dia</h2>
+        <?php if ($featured !== null) : ?>
+            <div data-gallery>
+                <a data-photo href="<?= e($featured->url()) ?>">
+                    <img class="fm-memory" src="<?= e($featured->firstImageFile()->imageUrl(1200, 850, 'contain')) ?>" alt="<?= e(strip_tags($featured->fullName())) ?>">
+                </a>
+            </div>
+            <h3><?= $featured->fullName() ?></h3>
+            <?php foreach ($featured->facts(['DATE', 'PLAC']) as $fact) : ?>
+                <span><?= e($fact->value()) ?></span>
+            <?php endforeach ?>
+            <?php foreach (Registry::container()->get(LinkedRecordService::class)->linkedIndividuals($featured) as $member) : ?>
+                <a href="<?= e($member->url()) ?>"><?= $member->fullName() ?></a>
+            <?php endforeach ?>
+        <?php else : ?>
+            <p>As fotografias da família aparecerão aqui.</p>
+        <?php endif ?>
+        <h2 class="mt-4">Alterações recentes na árvore</h2>
+        <div data-gallery>
+            <?php foreach ($changes as $entry) : ?>
+                <?php $item = $entry['item']; ?>
+                <a class="fm-relative" href="<?= e($item->url()) ?>" <?= $item instanceof Media && $item->firstImageFile() ? 'data-photo' : '' ?>>
+                    <span><?= $item->fullName() ?><br>
+                        <small><?= $entry['date'] ?> · <?= $item instanceof Media
+                            ? ($entry['new'] ? 'Mídia adicionada' : 'Mídia atualizada')
+                            : ($entry['new'] ? 'Pessoa cadastrada' : 'Perfil atualizado') ?></small>
+                    </span>
+                </a>
+            <?php endforeach ?>
+            <?php if ($changes->isEmpty()) : ?><p>Sem alterações recentes.</p><?php endif ?>
+        </div>
+    </section>
+    <aside>
+        <h2>Próximos 30 dias</h2>
+        <?php foreach ($events as $fact) : ?>
+            <?php $record = $fact->record(); ?>
+            <a class="fm-relative" href="<?= e($record->url()) ?>">
+                <?php if ($record instanceof Individual && ($portrait = $record->findHighlightedMediaFile())?->isImage()) : ?>
+                    <img width="44" height="44" class="rounded-circle" src="<?= e($portrait->imageUrl(88, 88, 'crop')) ?>" alt="">
+                <?php endif ?>
+                <span><?= $record->fullName() ?><br>
+                    <small><?= $fact->label() ?> · <?= e(Registry::timestampFactory()->now()->addDays($fact->jd - $today)->format('d/m')) ?> · <?= $fact->anniv ?> anos</small>
+                </span>
+            </a>
+        <?php endforeach ?>
+        <?php if ($events->isEmpty()) : ?><p>Sem aniversários neste período.</p><?php endif ?>
+        <h2 class="mt-4">Acervo</h2>
+        <?php foreach ($counts as $label => [$url, $count]) : ?>
+            <a class="fm-relative" href="<?= e($url) ?>"><strong><?= $count ?></strong> <?= $label ?></a>
+        <?php endforeach ?>
+        <?php if (Auth::canUploadMedia($tree, Auth::user())) : ?>
+            <a href="<?= e($theme->peopleUrl($tree)) ?>">Adicionar foto a uma pessoa</a>
+        <?php endif ?>
+    </aside>
+</div>

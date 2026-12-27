@@ -54,11 +54,18 @@ final class TreeGraph
             $seen[$xref] = true;
             $people[$xref] = self::person($person);
 
-            if ($reason === 'spouse') {
+            if ($reason === 'spouse' || $reason === 'sibling') {
                 continue;
             }
 
             if ($reason !== 'child' && ($mode === 'asc' || $mode === 'both')) {
+                foreach ($person->childFamilies() as $family) {
+                    foreach ($family->children() as $sibling) {
+                        if ($sibling->canShowName() && !isset($seen[$sibling->xref()])) {
+                            $queue[] = [$sibling, $depth, 'sibling'];
+                        }
+                    }
+                }
                 foreach (self::parents($person) as $parent) {
                     $queue[] = [$parent, $depth + 1, 'parent'];
                 }
@@ -169,6 +176,8 @@ final class TreeGraph
             'years' => $years,
             'deceased' => $visible && $individual->isDead(),
             'url' => $visible ? $individual->url() : '',
+            'children' => array_map(static fn (Individual $child): string => $child->xref(), self::children($individual)),
+            'actions' => $visible && $individual->canEdit() ? self::actions($individual) : [],
             'parents' => $parents,
             'spouses' => $spouses,
             'familyUnits' => $units,
@@ -248,5 +257,129 @@ final class TreeGraph
         $last = count($parts) > 1 ? mb_substr($parts[count($parts) - 1], 0, 1) : '';
 
         return mb_strtoupper($first . $last);
+    }
+
+    public static function profile(Individual $person, Individual|null $reference): array
+    {
+        $profile = self::person($person);
+        $profile['photos'] = [];
+        $profile['facts'] = [];
+        $profile['notes'] = [];
+        $profile['family'] = [];
+        if (!$person->canShowName()) {
+            return $profile;
+        }
+        $profile['relationship'] = $reference === null ? '' : ($reference->xref() === $person->xref()
+            ? 'Você'
+            : \Fisharebest\Webtrees\Registry::container()->get(\Fisharebest\Webtrees\Services\RelationshipService::class)->getCloseRelationshipName($reference, $person));
+        $birth = $person->getBirthDate();
+        $end = $person->isDead() ? $person->getDeathDate() : new \Fisharebest\Webtrees\Date(strtoupper(date('d M Y')));
+        $profile['birth'] = strip_tags($birth->display());
+        $profile['age'] = (new \Fisharebest\Webtrees\Age($birth, $end))->toString();
+        $profile['place'] = $person->getBirthPlace()->gedcomName();
+        foreach ($person->facts(['OBJE']) as $fact) {
+            $media = $fact->target();
+            if ($media instanceof \Fisharebest\Webtrees\Media && $media->canShow()) {
+                $file = $media->firstImageFile();
+                if ($file !== null && $file->isImage()) {
+                    $profile['photos'][] = ['src' => $file->imageUrl(140, 140, 'crop'), 'url' => $media->url()];
+                }
+            }
+        }
+        foreach ($person->facts(['NOTE']) as $fact) {
+            $note = $fact->target();
+            if ($note instanceof \Fisharebest\Webtrees\Note && $note->canShow()) {
+                $profile['notes'][] = $note->getNote();
+            } elseif (!str_starts_with($fact->value(), '@')) {
+                $profile['notes'][] = $fact->value();
+            }
+        }
+        $timeline = $person->facts(['BIRT', 'BAPM', 'CHR', 'EDUC', 'OCCU', 'RESI', 'EMIG', 'IMMI', 'DEAT', 'BURI']);
+        foreach ($person->spouseFamilies() as $family) {
+            $timeline = $timeline->merge($family->facts(['MARR', 'DIV', 'ENGA', '_NMR']));
+            foreach ($family->children() as $child) {
+                if ($child->canShowName()) {
+                    $timeline = $timeline->merge($child->facts(['BIRT']));
+                }
+            }
+        }
+        foreach (\Fisharebest\Webtrees\Registry::container()->get(\Fisharebest\Webtrees\Services\FactSortService::class)->sort($timeline) as $fact) {
+            $owner = $fact->record();
+            $label = strip_tags($fact->label());
+            if ($owner instanceof Family) {
+                $label .= ' · ' . strip_tags($owner->fullName());
+            } elseif ($owner->xref() !== $person->xref()) {
+                $label .= ' · ' . strip_tags($owner->fullName());
+            }
+            $profile['facts'][] = [
+                'label' => $label,
+                'date' => strip_tags($fact->date()->display()),
+                'value' => $fact->value(),
+                'place' => $fact->place()->gedcomName(),
+            ];
+        }
+        $siblings = [];
+        foreach ($person->childFamilies() as $family) {
+            foreach ($family->children() as $child) {
+                if ($child->xref() !== $person->xref()) {
+                    $siblings[] = $child;
+                }
+            }
+        }
+        foreach (['Pai ou mãe' => self::parents($person), 'Irmão ou irmã' => $siblings, 'Cônjuge' => self::spouses($person), 'Filho ou filha' => self::children($person)] as $role => $members) {
+            foreach ($members as $member) {
+                if (!$member->canShowName() || isset($profile['family'][$member->xref()])) {
+                    continue;
+                }
+                $file = $member->findHighlightedMediaFile();
+                $profile['family'][$member->xref()] = [
+                    'id' => $member->xref(), 'role' => $role, 'name' => strip_tags($member->fullName()),
+                    'years' => strip_tags($member->lifespan()),
+                    'photo' => $file?->isImage() ? $file->imageUrl(80, 80, 'crop') : '',
+                    'initials' => self::initials(strip_tags($member->fullName())),
+                ];
+            }
+        }
+        if ($person->canEdit()) {
+            $params = ['tree' => $person->tree()->name(), 'xref' => $person->xref(), 'url' => $person->url()];
+            foreach (['NOTE', 'OBJE', 'EVEN'] as $tag) {
+                if ($tag !== 'OBJE' || \Fisharebest\Webtrees\Auth::canUploadMedia($person->tree(), \Fisharebest\Webtrees\Auth::user())) {
+                    $profile['actions'][$tag] = route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
+                }
+            }
+        }
+        return $profile;
+    }
+
+    private static function actions(Individual $person): array
+    {
+        $params = ['tree' => $person->tree()->name(), 'xref' => $person->xref(), 'url' => $person->url()];
+        $edit = [];
+        foreach (['NAME' => 'Nome', 'BIRT' => 'Nascimento', 'DEAT' => 'Falecimento'] as $tag => $label) {
+            $fact = $person->facts([$tag])->first();
+            if ($fact?->canEdit()) {
+                $edit[$label] = route(\Fisharebest\Webtrees\Http\Controllers\EditFact::class, $params + ['fact_id' => $fact->id()]);
+            } elseif ($fact === null && $tag !== 'NAME') {
+                $edit[$label] = route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
+            }
+        }
+        $add = ['Cônjuge' => route(\Fisharebest\Webtrees\Http\Controllers\AddSpouseToIndividual::class, $params)];
+        if ($person->childFamilies()->isEmpty()) {
+            foreach (['M' => 'Pai', 'F' => 'Mãe'] as $sex => $label) {
+                $add[$label] = route(\Fisharebest\Webtrees\Http\Controllers\AddParentToIndividual::class, $params + ['sex' => $sex]);
+            }
+        }
+        foreach (['Filho ou filha' => $person->spouseFamilies(), 'Irmão ou irmã' => $person->childFamilies()] as $label => $families) {
+            foreach ($families as $family) {
+                if ($family->canEdit()) {
+                    $add[$label . ' · ' . strip_tags($family->fullName())] = route(
+                        \Fisharebest\Webtrees\Http\Controllers\AddChildToFamily::class,
+                        ['xref' => $family->xref(), 'sex' => 'U'] + $params
+                    );
+                }
+            }
+        }
+        $add['Filho com outro genitor desconhecido'] = route(\Fisharebest\Webtrees\Http\Controllers\AddChildToIndividual::class, $params + ['sex' => 'U']);
+        return ['edit' => $edit, 'add' => $add];
     }
 }

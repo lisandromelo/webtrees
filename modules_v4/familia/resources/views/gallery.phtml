@@ -1,0 +1,38 @@
+<?php
+
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+
+if (!Registry::container()->get(ModuleThemeInterface::class)->simpleView()) {
+    echo view('::modules/media-list/page', get_defined_vars());
+    return;
+}
+?>
+<h1>Memórias</h1>
+<form method="post" class="fm-actions mb-3">
+    <?= csrf_field() ?>
+    <input type="hidden" name="page" value="1">
+    <input type="hidden" name="format" value="">
+    <input name="filter" placeholder="Buscar por título ou arquivo" value="<?= e($filter) ?>">
+    <select name="folder" aria-label="Pasta">
+        <option value="">Todas as pastas</option>
+        <?php foreach ($folders as $key => $name) : ?>
+            <option value="<?= e($key) ?>" <?= $key === $folder ? 'selected' : '' ?>><?= e($name) ?></option>
+        <?php endforeach ?>
+    </select>
+    <input type="hidden" name="subdirs" value="1">
+    <input type="hidden" name="max" value="40">
+    <button>Buscar</button>
+</form>
+<div class="fm-gallery" data-gallery>
+    <?php foreach ($media_objects as $media) : ?>
+        <?php $file = $media->firstImageFile(); ?>
+        <a href="<?= e($media->url()) ?>" <?= $file ? 'data-photo' : '' ?>>
+            <?php if ($file) : ?>
+                <img loading="lazy" src="<?= e($file->imageUrl(420, 320, 'contain')) ?>" alt="">
+            <?php endif ?>
+            <?= $media->fullName() ?>
+        </a>
+    <?php endforeach ?>
+</div>
+<?= view('modules/media-list/pagination', compact('module', 'page', 'pages', 'folder', 'subdirs', 'filter', 'format', 'max', 'tree')) ?>

@@ -1,0 +1,66 @@
+<?php
+
+use Fisharebest\Webtrees\Http\Controllers\EditMediaFile;
+use Fisharebest\Webtrees\Http\Controllers\LinkMediaToIndividualModal;
+use Fisharebest\Webtrees\Http\Controllers\ReorderMedia;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+$file = $record->firstImageFile();
+if (!$theme->simpleView() || $file === null) {
+    echo view('::media-page', get_defined_vars());
+    return;
+}
+$params = ['tree' => $tree->name(), 'xref' => $record->xref()];
+$people = $linked_individuals->filter(static fn ($person) => $person->canShowName());
+?>
+<?= view('media-page-pending', ['record' => $record]) ?>
+<article class="fm-photo-view">
+    <div class="fm-photo-stage">
+        <img src="<?= e($file->imageUrl(2400, 2400, 'contain')) ?>" alt="<?= e(strip_tags($record->fullName())) ?>">
+        <div class="fm-photo-tools">
+            <button type="button" data-zoom="-1" aria-label="Reduzir foto">−</button>
+            <button type="button" data-zoom="0">100%</button>
+            <button type="button" data-zoom="1" aria-label="Ampliar foto">+</button>
+            <button type="button" data-full>Tela cheia</button>
+            <button type="button" data-info>Informações</button>
+        </div>
+    </div>
+    <aside>
+        <h2><?= $record->fullName() ?></h2>
+        <?php foreach ($record->facts(['DATE', 'PLAC']) as $fact) : ?>
+            <p><?= e($fact->tag() === 'OBJE:DATE' ? strip_tags($fact->date()->display()) : $fact->value()) ?></p>
+        <?php endforeach ?>
+        <?php foreach ($record->facts(['NOTE']) as $fact) : ?>
+            <?php $note = $fact->target(); ?>
+            <?php if ($note instanceof \Fisharebest\Webtrees\Note && $note->canShow()) : ?>
+                <p><?= e(strip_tags($note->getNote())) ?></p>
+            <?php elseif (!str_starts_with($fact->value(), '@')) : ?>
+                <p><?= e($fact->value()) ?></p>
+            <?php endif ?>
+        <?php endforeach ?>
+        <?php if ($record->canEdit()) : ?>
+            <button type="button" data-wt-href="<?= e(route(EditMediaFile::class, $params + ['fact_id' => $file->factId()])) ?>" data-bs-target="#wt-ajax-modal" data-bs-toggle="modal">Editar legenda</button>
+            <button type="button" data-wt-href="<?= e(route(LinkMediaToIndividualModal::class, $params)) ?>" data-bs-target="#wt-ajax-modal" data-bs-toggle="modal">Identificar pessoa</button>
+        <?php endif ?>
+        <h3>Na foto (<?= $people->count() ?>)</h3>
+        <?php foreach ($people as $person) : ?>
+            <?php $portrait = $person->findHighlightedMediaFile(); ?>
+            <a class="fm-relative" href="<?= e($person->url()) ?>">
+                <?php if ($portrait?->isImage()) : ?>
+                    <img width="40" height="40" src="<?= e($portrait->imageUrl(80, 80, 'crop')) ?>" alt="">
+                <?php endif ?>
+                <?= $person->fullName() ?>
+            </a>
+            <?php if ($person->canEdit()) : ?>
+                <a href="<?= e(route(ReorderMedia::class, ['tree' => $tree->name(), 'xref' => $person->xref()])) ?>">Escolher retrato</a>
+            <?php endif ?>
+        <?php endforeach ?>
+        <details><summary>Detalhes</summary>
+            <p><?= e($file->filename()) ?> · <?= e($file->format()) ?></p>
+            <a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_view=professional') ?>">Ficha completa</a>
+        </details>
+    </aside>
+</article>
+<?= view('modals/ajax') ?>

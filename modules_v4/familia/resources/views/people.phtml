@@ -1,0 +1,105 @@
+<?php
+
+use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\DB;
+use Fisharebest\Webtrees\Http\Controllers\AddUnlinked;
+use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\RelationshipService;
+use Fisharebest\Webtrees\View;
+
+$people = DB::table('individuals')->where('i_file', $tree->id())->get()
+    ->map(Registry::individualFactory()->mapper($tree))
+    ->filter(static fn ($person) => $person->canShow() && $person->canShowName());
+$relationships = Registry::container()->get(RelationshipService::class);
+$distance = [];
+if ($reference !== null) {
+    $queue = [$reference];
+    $distance[$reference->xref()] = 0;
+    $visited = [];
+    for ($i = 0; $i < count($queue); $i++) {
+        $person = $queue[$i];
+        foreach ($person->childFamilies()->concat($person->spouseFamilies()) as $family) {
+            if (isset($visited[$family->xref()])) {
+                continue;
+            }
+            $visited[$family->xref()] = true;
+            foreach ($family->spouses()->concat($family->children()) as $relative) {
+                if ($relative->canShowName() && !isset($distance[$relative->xref()])) {
+                    $distance[$relative->xref()] = $distance[$person->xref()] + 1;
+                    $queue[] = $relative;
+                }
+            }
+        }
+    }
+}
+$rows = [];
+foreach ($people as $person) {
+    $name = $person->getAllNames()[$person->getPrimaryName()];
+    $birth = $person->getBirthDate();
+    $death = $person->getDeathDate();
+    $photo = $person->findHighlightedMediaFile();
+    $rows[] = [
+        'id' => $person->xref(),
+        'name' => html_entity_decode(strip_tags($person->fullName())),
+        'given' => $name['givn'] ?? '',
+        'surname' => $name['surn'] ?? '',
+        'distance' => $distance[$person->xref()] ?? PHP_INT_MAX,
+        'relation' => $reference === null ? '' : ($reference === $person ? 'Você' : strip_tags($relationships->getCloseRelationshipName($reference, $person))),
+        'birth' => strip_tags($birth->display()),
+        'death' => strip_tags($death->display()),
+        'birthDate' => $birth->isOK() ? $birth->minimumJulianDay() : null,
+        'deathDate' => $death->isOK() ? $death->minimumJulianDay() : null,
+        'birthPlace' => $person->getBirthPlace()->gedcomName(),
+        'deathPlace' => $person->getDeathPlace()->gedcomName(),
+        'photo' => $photo?->isImage() ? $photo->imageUrl(88, 88, 'crop') : '',
+        'url' => $person->url(),
+        'tree' => $theme->treeChartUrl($person, 'both'),
+    ];
+}
+?>
+<section id="fm-people" data-chart-url="<?= e($theme->treeUrl($tree)) ?>" data-profile-url="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'Profile', 'tree' => $tree->name()])) ?>">
+    <div class="fm-list-controls">
+        <h1>Pessoas</h1>
+        <span id="fm-list-count" aria-live="polite"></span>
+        <input type="search" placeholder="Encontrar pessoa" aria-label="Encontrar pessoa" id="fm-search-person">
+        <select id="fm-sort-person" aria-label="Organizar por" class="form-select">
+            <?php foreach (['relation' => 'Parentesco', 'surname' => 'Sobrenome', 'given' => 'Primeiro nome', 'birthDate' => 'Data de nascimento', 'birthPlace' => 'Local de nascimento', 'deathDate' => 'Data de falecimento', 'deathPlace' => 'Local de falecimento'] as $key => $label) : ?>
+                <option value="<?= $key ?>" <?= $key === 'surname' && !$reference ? 'selected' : '' ?>><?= $label ?></option>
+            <?php endforeach ?>
+        </select>
+        <button type="button" id="fm-filter-toggle" aria-expanded="false" aria-controls="fm-initials">Filtros</button>
+        <?php if (Auth::isManager($tree)) : ?>
+            <a href="<?= e(route(AddUnlinked::class, ['tree' => $tree->name(), 'url' => $theme->peopleUrl($tree)])) ?>">Adicionar pessoa</a>
+        <?php endif ?>
+    </div>
+    <div id="fm-initials" hidden>
+        <span>Sobrenome</span>
+        <?php foreach (array_merge(range('A', 'Z'), ['Outro', 'Desconhecido', 'Limpar filtros']) as $letter) : ?>
+            <button type="button" aria-pressed="false"><?= $letter ?></button>
+        <?php endforeach ?>
+    </div>
+    <div class="fm-list-body">
+        <aside class="fm-panel" hidden aria-label="Perfil do familiar">
+            <button type="button" class="fm-close" aria-label="Fechar perfil">×</button>
+            <div class="fm-panel-body" aria-live="polite"></div>
+        </aside>
+        <div class="fm-list-table">
+            <table>
+                <thead><tr><th>Nome</th><th>Nascimento</th><th>Falecimento</th><th>Árvore</th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <div class="fm-list-controls">
+                <button type="button" id="fm-prev">Anterior</button>
+                <span id="fm-page"></span>
+                <button type="button" id="fm-next">Próxima</button>
+                <label>Por página <select id="fm-size"><option>25</option><option>50</option><option>100</option></select></label>
+            </div>
+        </div>
+    </div>
+    <dialog class="fm-person-choice"><h2></h2><div class="fm-actions" data-actions></div><form method="dialog"><button>Cancelar</button></form></dialog>
+    <script type="application/json" id="fm-people-data"><?= json_encode($rows, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
+</section>
+<?php View::push('javascript') ?>
+<script src="<?= e($theme->assetUrl('js/people.js')) ?>"></script>
+<?php View::endpush() ?>

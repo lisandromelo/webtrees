@@ -23,6 +23,7 @@ $mode = $from_hourglass ? 'both' : $mode;
 $spouses = $from_hourglass ? true : (bool) ($spouses ?? true);
 $theme = Registry::container()->get(ModuleThemeInterface::class);
 $payload = TreeGraph::payload($individual, $mode, $spouses);
+$total = \Fisharebest\Webtrees\DB::table('individuals')->where('i_file', $tree->id())->count();
 $tree_script = method_exists($theme, 'treeScriptUrl') ? $theme->treeScriptUrl() : '';
 $data_url = method_exists($theme, 'treeDataUrl') ? $theme->treeDataUrl($tree) : '';
 $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($individual, $mode, $spouses) : $individual->url();
@@ -30,9 +31,11 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
 ?>
 <section class="fm-tree-page" id="fm-tree-app"
     data-root="<?= e($individual->xref()) ?>"
+    data-total="<?= $total ?>"
     data-mode="<?= e($mode) ?>"
     data-spouses="<?= $spouses ? '1' : '0' ?>"
     data-data-url="<?= e($data_url) ?>"
+    data-profile-url="<?= e(route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, ['module' => $theme->name(), 'action' => 'Profile', 'tree' => $tree->name()])) ?>"
     data-chart-url="<?= e($chart_url) ?>"
     data-payload="<?= e(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>"
 >
@@ -42,8 +45,28 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
     </header>
 
     <div class="tree-controls">
-        <label class="visually-hidden" for="xref"><?= I18N::translate('Individual') ?></label>
-        <?= view('components/select-individual', ['name' => 'xref', 'id' => 'xref', 'individual' => $individual, 'tree' => $tree, 'required' => true]) ?>
+        <strong id="tree-reference-name" aria-live="polite"><?= e(strip_tags($individual->fullName())) ?></strong>
+        <select id="fm-chart-type" aria-label="Tipo de gráfico" class="form-select">
+            <option value="">Árvore familiar</option>
+            <?php foreach (['Linhagem' => \Fisharebest\Webtrees\Module\PedigreeChartModule::class, 'Leque' => \Fisharebest\Webtrees\Module\FanChartModule::class] as $label => $class) : ?>
+                <option value="<?= e(Registry::container()->get($class)->chartUrl($individual)) ?>"><?= $label ?></option>
+            <?php endforeach ?>
+            <option value="<?= e($theme->peopleUrl($tree)) ?>">Lista</option>
+        </select>
+        <select id="fm-generations" aria-label="Gerações" class="form-select">
+            <?php foreach ([2, 3, 4, 5, 6, 8, 10, 16] as $depth) : ?>
+                <option value="<?= $depth ?>" <?= $depth === 5 ? 'selected' : '' ?>><?= $depth === 16 ? 'Todas as gerações' : $depth . ' gerações' ?></option>
+            <?php endforeach ?>
+        </select>
+        <?php if ($theme->personalProfile($tree) !== null) : ?>
+            <a class="pill" href="<?= e($theme->treeChartUrl($theme->personalProfile($tree), 'both')) ?>">Minha árvore</a>
+        <?php endif ?>
+        <label class="visually-hidden" for="xref">Encontrar pessoa</label>
+        <select id="xref" name="xref" class="form-select tom-select" autocomplete="off"
+            placeholder="Encontrar pessoa"
+            data-wt-url="<?= e(route(\Fisharebest\Webtrees\Http\Controllers\TomSelectIndividual::class, ['tree' => $tree->name(), 'at' => ''])) ?>">
+            <option value="">Encontrar pessoa</option>
+        </select>
         <div class="pills" role="tablist" aria-label="<?= I18N::translate('Charts') ?>">
             <button type="button" class="pill<?= $mode === 'desc' ? ' active' : '' ?>" data-mode="desc"><?= I18N::translate('Descendants') ?></button>
             <button type="button" class="pill<?= $mode === 'asc' ? ' active' : '' ?>" data-mode="asc"><?= I18N::translate('Ancestors') ?></button>
@@ -56,11 +79,13 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
     </div>
 
     <div class="tree-wrap" id="tree-wrap">
+        <aside id="fm-profile-panel" class="fm-panel" hidden aria-label="Perfil do familiar">
+            <button type="button" class="fm-close" aria-label="Recolher perfil">‹</button>
+            <div class="fm-panel-body" aria-live="polite"></div>
+        </aside>
         <div class="tree-toolbar">
-            <div class="tree-reference">
-                <small><?= $mode === 'both' ? I18N::translate('Hourglass · Reference') : I18N::translate('Reference') ?></small>
-                <strong id="tree-reference-name"><?= e(strip_tags($individual->fullName())) ?></strong>
-            </div>
+            <button type="button" class="fm-toggle-profile" aria-controls="fm-profile-panel" aria-expanded="false" aria-label="Expandir perfil">›</button>
+            <span class="fm-tree-count" aria-live="polite"></span>
             <div class="tree-toolbar-actions">
                 <div class="zoom" aria-label="<?= I18N::translate('Tree zoom') ?>">
                     <button type="button" class="icon-button" data-zoom="-0.15" aria-label="<?= I18N::translate('Zoom out') ?>">−</button>
@@ -85,6 +110,13 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
         </div>
         <div class="tree-viewport" id="tree-viewport" tabindex="0" role="region" aria-label="<?= I18N::translate('Family tree') ?>"></div>
         <div class="tree-legend" id="tree-legend"></div>
+        <dialog class="fm-person-choice" aria-labelledby="fm-choice-name">
+            <h2 id="fm-choice-name"></h2>
+            <div class="fm-actions">
+                <div class="fm-actions" data-actions></div>
+                <form method="dialog"><button>Cancelar</button></form>
+            </div>
+        </dialog>
     </div>
 </section>
 <?php if ($tree_script !== '') : ?>
