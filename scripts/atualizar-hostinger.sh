@@ -280,6 +280,7 @@ $pdo->exec(
         revoked_at DATETIME NULL,
         label VARCHAR(120) NOT NULL DEFAULT '',
         default_xref VARCHAR(20) NULL,
+        branch VARCHAR(32) NULL,
         INDEX visitor_tree_idx (tree_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
 );
@@ -290,7 +291,12 @@ if (!in_array('default_xref', $columns, true)) {
     $columns[] = 'default_xref';
 }
 
-$expected = ['id', 'tree_id', 'token_hash', 'created_at', 'expires_at', 'revoked_at', 'label', 'default_xref'];
+if (!in_array('branch', $columns, true)) {
+    $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN branch VARCHAR(32) NULL');
+    $columns[] = 'branch';
+}
+
+$expected = ['id', 'tree_id', 'token_hash', 'created_at', 'expires_at', 'revoked_at', 'label', 'default_xref', 'branch'];
 $actual = $columns;
 sort($actual);
 sort($expected);

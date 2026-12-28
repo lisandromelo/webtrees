@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS \`${TABLE}\` (
     revoked_at DATETIME NULL,
     label VARCHAR(120) NOT NULL DEFAULT '',
     default_xref VARCHAR(20) NULL,
+    branch VARCHAR(32) NULL,
     INDEX visitor_tree_idx (tree_id)
 ) ENGINE=InnoDB;
 SQL

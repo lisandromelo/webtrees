@@ -44,6 +44,23 @@ final class TomSelectIndividual extends AbstractTomSelectHandler
      */
     protected function search(Tree $tree, string $query, int $offset, int $limit, string $at): Collection
     {
+        $scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
+        if ($scope !== null) {
+            $results = (new Collection($scope->people))->filter(static fn (Individual $person) =>
+                $person->canShowName() && ($person->xref() === $query || mb_stripos(strip_tags($person->fullName()), $query) !== false)
+            )->slice($offset, $limit)->values();
+        } else {
+            $results = $this->searchTree($tree, $query, $offset, $limit);
+        }
+
+        return $results->map(static fn (Individual $individual): array => [
+            'text'  => view('selects/individual', ['individual' => $individual]),
+            'value' => $at . $individual->xref() . $at,
+        ]);
+    }
+
+    private function searchTree(Tree $tree, string $query, int $offset, int $limit): Collection
+    {
         // Search by XREF
         $individual = Registry::individualFactory()->make($query, $tree);
 
@@ -54,9 +71,6 @@ final class TomSelectIndividual extends AbstractTomSelectHandler
             $results = $this->search_service->searchIndividualNames([$tree], $search, $offset, $limit);
         }
 
-        return $results->map(static fn (Individual $individual): array => [
-            'text'  => view('selects/individual', ['individual' => $individual]),
-            'value' => $at . $individual->xref() . $at,
-        ]);
+        return $results;
     }
 }

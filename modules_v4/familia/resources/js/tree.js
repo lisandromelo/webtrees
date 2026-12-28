@@ -17,6 +17,7 @@
     const mobile = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)');
     const state = {
         branches: new Map(),
+        branch: '',
         root: app.dataset.root,
         mode: app.dataset.mode || 'both',
         spouses: app.dataset.spouses === '1',
@@ -83,6 +84,7 @@
 
     const applyPayload = (payload) => {
         state.root = payload.root;
+        state.branch = payload.branch || '';
         state.people = payload.people || [];
         state.truncated = Boolean(payload.truncated);
     };
@@ -167,7 +169,7 @@
 
         const measure = (node) => {
             node.siblings = [];
-            if (mode === 'asc' && node.kids.length && !node.kids[0].slot) {
+            if (mode === 'asc' && !options.directAncestors && node.kids.length && !node.kids[0].slot) {
                 const ids = new Set(node.kids.flatMap((parent) => childIds.get(parent.p.id) || []));
                 ids.delete(node.p.id);
                 for (const id of ids) {
@@ -251,6 +253,10 @@
 
         const unitsFor = (person) => {
             const direct = new Set(childrenOf.get(person.id) || []);
+            if (state.branch && person.id === rootId) {
+                const allowed = new Set(person.familyUnits.flatMap(unit => unit.children));
+                for (const id of direct) if (!allowed.has(id)) direct.delete(id);
+            }
             const units = [];
             if (Array.isArray(person.familyUnits)) {
                 for (const family of person.familyUnits) {
@@ -453,7 +459,89 @@
         };
     };
 
+    const familyBranchLayout = (rootId, mode) => {
+        const lower = descendantFamilyLayout(rootId);
+        const roots = lower.nodes.filter(node => node.depth === 0);
+        if (mode === 'asc') {
+            lower.nodes = roots;
+            lower.familyLinks = [];
+            lower.edges = [];
+            lower.couples = lower.couples.filter(group => group.every(node => roots.includes(node)));
+            lower.height = TREE_CARD_H;
+        }
+        const upper = [];
+        let width = 0;
+        let height = 0;
+        let remaining = TREE_LIMIT - lower.nodes.length;
+        for (const target of roots) {
+            if (remaining < 1) {
+                lower.truncated = true;
+                break;
+            }
+            const graph = treeLayoutSimple(target.p.id, 'asc', false, { directAncestors: true, limit: remaining + 1 });
+            const origin = graph.nodes.find(node => !node.partner && node.depth === 0);
+            const nodes = graph.nodes.filter(node => node !== origin && node.depth !== 0);
+            if (!nodes.length) continue;
+            upper.push({ graph, target, origin, nodes, offset: width });
+            width += graph.width;
+            height = Math.max(height, origin.y - 16);
+            remaining -= nodes.length;
+        }
+        if (!upper.length) return lower;
+        // Keep the parents of each partner directly above their own card.
+        const pair = roots.length === 2;
+        const midpoint = pair ? (roots[0].x + roots[1].x) / 2 : 0;
+        const leftWidth = upper.find(item => item.target === roots[0])?.graph.width ?? 0;
+        const rightWidth = upper.find(item => item.target === roots[1])?.graph.width ?? 0;
+        const shift = pair ? Math.max(0, leftWidth - midpoint) : Math.max(0, (width - lower.width) / 2);
+        for (const node of lower.nodes) {
+            node.x += shift;
+            node.y += height;
+        }
+        for (const family of lower.familyLinks) {
+            family.left += shift;
+            family.right += shift;
+            for (const anchor of family.anchors) {
+                anchor.x += shift;
+                anchor.y += height;
+            }
+        }
+        lower.unionOffset = { x: shift, y: height };
+        lower.simpleEdges = [];
+        lower.simpleCouples = [];
+        for (const { graph, target, origin, nodes, offset } of upper) {
+            const side = target === roots[0] ? -1 : 1;
+            const start = pair ? midpoint + shift - (side < 0 ? graph.width : 0) : offset;
+            const parents = origin.kids;
+            for (const node of nodes) {
+                node.x += start;
+                node.y += height + 16 - origin.y;
+            }
+            if (pair && parents.length <= 2) {
+                parents.forEach((parent, index) => {
+                    parent.x = midpoint + shift + side * (parents.length === 1 ? .5 : 1) * TREE_X_STEP
+                        + (index - (parents.length - 1) / 2) * TREE_X_STEP;
+                });
+            }
+            const included = new Set([...nodes, origin]);
+            for (const edge of graph.edges) {
+                if (edge.every(node => included.has(node))) {
+                    lower.simpleEdges.push(edge.map(node => node === origin ? target : node));
+                }
+            }
+            lower.simpleCouples.push(...graph.couples.filter(group => group.every(node => nodes.includes(node))));
+            lower.nodes.push(...nodes);
+            lower.truncated ||= graph.truncated;
+        }
+        lower.width = Math.max(lower.width + shift, pair ? midpoint + shift + rightWidth : width);
+        lower.height += height;
+        return lower;
+    };
+
     const treeLayout = (rootId, mode, showSpouses) => {
+        if (state.branch && showSpouses && mode !== 'desc') {
+            return familyBranchLayout(rootId, mode);
+        }
         if (mode === 'both') {
             return hourglassLayout(rootId, showSpouses);
         }
@@ -553,6 +641,7 @@
         url.searchParams.set('xref', id);
         url.searchParams.set('mode', 'desc');
         url.searchParams.set('spouses', '1');
+        url.searchParams.set('generations', '2');
         const root = state.root;
         const button = card.querySelector('.fm-branch');
         button.disabled = true;
@@ -802,6 +891,7 @@
         url.searchParams.set('xref', xref);
         url.searchParams.set('mode', mode);
         url.searchParams.set('spouses', spouses ? '1' : '0');
+        if (state.branch && xref === state.root) url.searchParams.set('branch', state.branch);
         return url.toString();
     };
 
@@ -810,6 +900,8 @@
         url.searchParams.set('xref', xref);
         url.searchParams.set('mode', mode);
         url.searchParams.set('spouses', spouses ? '1' : '0');
+        url.searchParams.set('generations', state.generations);
+        if (state.branch && xref === state.root) url.searchParams.set('branch', state.branch);
         const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
         if (!response.ok) {
             throw new Error('tree-data');
@@ -875,8 +967,7 @@
     spousesToggle?.addEventListener('change', () => loadTree(state.root, state.mode, spousesToggle.checked));
     document.getElementById('fm-generations').addEventListener('change', event => {
         state.generations = Number(event.target.value);
-        state.branches.clear();
-        render();
+        loadTree(state.root, state.mode, state.spouses);
     });
     document.getElementById('fm-chart-type').addEventListener('change', event => {
         if (event.target.value) location.assign(event.target.value);

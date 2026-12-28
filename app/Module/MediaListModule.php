@@ -168,7 +168,9 @@ class MediaListModule extends AbstractModule implements ModuleListInterface
      */
     private function allFolders(Tree $tree): array
     {
+        $scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
         $folders = DB::table('media_file')
+            ->when($scope, static fn ($query) => $query->whereIn('m_id', array_keys($scope->media)))
             ->where('m_file', '=', $tree->id())
             ->where('multimedia_file_refn', 'NOT LIKE', 'http:%')
             ->where('multimedia_file_refn', 'NOT LIKE', 'https:%')
@@ -205,6 +207,9 @@ class MediaListModule extends AbstractModule implements ModuleListInterface
                     ->on('media_file.m_id', '=', 'media.m_id');
             })
             ->where('media.m_file', '=', $tree->id());
+
+        $scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
+        if ($scope !== null) $query->whereIn('media.m_id', array_keys($scope->media));
 
         if ($folder === '') {
             // Include external URLs in the root folder.

@@ -8,7 +8,9 @@ use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\RelationshipService;
 use Fisharebest\Webtrees\View;
 
-$people = DB::table('individuals')->where('i_file', $tree->id())->get()
+$scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
+$people = DB::table('individuals')->where('i_file', $tree->id())
+    ->when($scope, static fn ($query) => $query->whereIn('i_id', array_keys($scope->people)))->get()
     ->map(Registry::individualFactory()->mapper($tree))
     ->filter(static fn ($person) => $person->canShow() && $person->canShowName());
 $relationships = Registry::container()->get(RelationshipService::class);
@@ -20,12 +22,12 @@ if ($reference !== null) {
     for ($i = 0; $i < count($queue); $i++) {
         $person = $queue[$i];
         foreach ($person->childFamilies()->concat($person->spouseFamilies()) as $family) {
-            if (isset($visited[$family->xref()])) {
+            if (($scope !== null && !isset($scope->families[$family->xref()])) || isset($visited[$family->xref()])) {
                 continue;
             }
             $visited[$family->xref()] = true;
             foreach ($family->spouses()->concat($family->children()) as $relative) {
-                if ($relative->canShowName() && !isset($distance[$relative->xref()])) {
+                if (($scope === null || isset($scope->people[$relative->xref()])) && $relative->canShowName() && !isset($distance[$relative->xref()])) {
                     $distance[$relative->xref()] = $distance[$person->xref()] + 1;
                     $queue[] = $relative;
                 }
@@ -61,7 +63,7 @@ foreach ($people as $person) {
     <div class="fm-list-controls">
         <h1>Pessoas</h1>
         <span id="fm-list-count" aria-live="polite"></span>
-        <input type="search" placeholder="Encontrar pessoa" aria-label="Encontrar pessoa" id="fm-search-person">
+        <input type="search" placeholder="Encontrar pessoa" aria-label="Encontrar pessoa" id="fm-search-person" value="<?= e(is_string($_GET['query'] ?? null) ? $_GET['query'] : '') ?>">
         <select id="fm-sort-person" aria-label="Organizar por" class="form-select">
             <?php foreach (['relation' => 'Parentesco', 'surname' => 'Sobrenome', 'given' => 'Primeiro nome', 'birthDate' => 'Data de nascimento', 'birthPlace' => 'Local de nascimento', 'deathDate' => 'Data de falecimento', 'deathPlace' => 'Local de falecimento'] as $key => $label) : ?>
                 <option value="<?= $key ?>" <?= $key === 'surname' && !$reference ? 'selected' : '' ?>><?= $label ?></option>

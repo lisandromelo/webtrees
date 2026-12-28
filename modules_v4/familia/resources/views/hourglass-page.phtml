@@ -22,8 +22,9 @@ $from_hourglass = !in_array($mode ?? '', ['asc', 'desc', 'both'], true);
 $mode = $from_hourglass ? 'both' : $mode;
 $spouses = $from_hourglass ? true : (bool) ($spouses ?? true);
 $theme = Registry::container()->get(ModuleThemeInterface::class);
-$payload = TreeGraph::payload($individual, $mode, $spouses);
-$total = \Fisharebest\Webtrees\DB::table('individuals')->where('i_file', $tree->id())->count();
+$payload = TreeGraph::payload($individual, $mode, $spouses, $branch ?? '');
+$scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
+$total = $scope ? count($scope->people) : \Fisharebest\Webtrees\DB::table('individuals')->where('i_file', $tree->id())->count();
 $tree_script = method_exists($theme, 'treeScriptUrl') ? $theme->treeScriptUrl() : '';
 $data_url = method_exists($theme, 'treeDataUrl') ? $theme->treeDataUrl($tree) : '';
 $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($individual, $mode, $spouses) : $individual->url();
@@ -71,9 +72,11 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
                 <div class="tree-controls">
                     <select id="fm-chart-type" aria-label="Tipo de gráfico" class="form-select">
                         <option value="">Árvore familiar</option>
+                        <?php if ($scope === null) : ?>
                         <?php foreach (['Linhagem' => \Fisharebest\Webtrees\Module\PedigreeChartModule::class, 'Leque' => \Fisharebest\Webtrees\Module\FanChartModule::class] as $label => $class) : ?>
                             <option value="<?= e(Registry::container()->get($class)->chartUrl($individual)) ?>"><?= $label ?></option>
                         <?php endforeach ?>
+                        <?php endif ?>
                         <option value="<?= e($theme->peopleUrl($tree)) ?>">Lista</option>
                     </select>
                     <select id="fm-generations" aria-label="Gerações" class="form-select">

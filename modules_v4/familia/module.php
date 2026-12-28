@@ -7,6 +7,7 @@ namespace Fisharebest\Webtrees\Module;
 use FamiliaTheme\TreeGraph;
 use FamiliaTheme\Face;
 use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\VisitorBranch;
 use Fisharebest\Webtrees\Http\Controllers\HomePage;
 use Fisharebest\Webtrees\Http\Controllers\SearchGeneral;
 use Fisharebest\Webtrees\Http\Controllers\TreePage;
@@ -73,6 +74,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         View::registerNamespace('familia', $this->resourcesFolder() . 'views/');
         View::registerCustomView('::layouts/default', 'familia::layouts/default');
         View::registerCustomView('::tree-page', 'familia::tree-page');
+        View::registerCustomView('::login-page', 'familia::login-page');
         View::registerCustomView('::individual-page', 'familia::individual-page');
         View::registerCustomView('::media-page', 'familia::media-page');
         View::registerCustomView('::edit/reorder-media', 'familia::reorder-media');
@@ -174,6 +176,8 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
 
     public function personalProfile(Tree $tree): Individual|null
     {
+        $scope = VisitorBranch::active($tree);
+        if ($scope !== null) return $scope->people[$scope->root] ?? null;
         $xref = Auth::id() === null
             ? Session::get('familia_person_' . $tree->id(), '')
             : $tree->getUserPreference(Auth::user(), \Fisharebest\Webtrees\Contracts\UserInterface::PREF_TREE_ACCOUNT_XREF);
@@ -184,6 +188,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
 
     public function simpleView(): bool
     {
+        if (Session::get('family_visitor_branch')) return true;
         $mode = Registry::container()->get(ServerRequestInterface::class)->getQueryParams()['familia_view'] ?? null;
         if (in_array($mode, ['simple', 'professional'], true)) {
             Session::put('familia_view', $mode);
@@ -338,6 +343,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             'individual' => $individual,
             'mode'       => $mode,
             'spouses'    => $spouses,
+            'branch'     => Validator::queryParams($request)->string('branch', ''),
             'title'      => I18N::translate('Family tree') . ' · ' . strip_tags($individual->fullName()),
             'tree'       => $tree,
         ]);
@@ -347,7 +353,9 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
     {
         $tree = Validator::attributes($request)->tree();
         $previous = Validator::queryParams($request)->isXref()->string('other_memory');
-        $media = \Fisharebest\Webtrees\DB::table('media')->where('m_file', $tree->id())->where('m_id', '<>', $previous)->get()
+        $scope = VisitorBranch::active($tree);
+        $media = \Fisharebest\Webtrees\DB::table('media')->where('m_file', $tree->id())->where('m_id', '<>', $previous)
+            ->when($scope, static fn ($query) => $query->whereIn('m_id', array_keys($scope->media)))->get()
             ->map(Registry::mediaFactory()->mapper($tree))
             ->filter(static fn ($item) => $item?->canShow() && $item->firstImageFile() !== null);
         if ($media->isEmpty()) return response('');
@@ -493,7 +501,9 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         $individual = Registry::individualFactory()->make($xref, $tree);
         $individual = Auth::checkIndividualAccess($individual, false, true);
 
-        return response(TreeGraph::payload($individual, $mode, $spouses), headers: [
+        return response(TreeGraph::payload($individual, $mode, $spouses,
+            Validator::queryParams($request)->string('branch', ''),
+            Validator::queryParams($request)->integer('generations', 5)), headers: [
             'cache-control' => 'private, no-store, max-age=0',
         ]);
     }

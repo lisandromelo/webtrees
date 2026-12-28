@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\Http\Controllers\TreePage;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Tree;
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+if ($tree instanceof Tree && $theme->simpleView()) {
+    $url = route(TreePage::class, ['tree' => $tree->name(), 'familia_view' => 'simple']);
+}
+
+echo view('::login-page', compact('can_register', 'title', 'tree', 'url', 'username', 'welcome'));

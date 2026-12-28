@@ -15,7 +15,8 @@ if (!$theme->simpleView() || $file === null) {
     return;
 }
 $params = ['tree' => $tree->name(), 'xref' => $record->xref()];
-$people = $linked_individuals->filter(static fn ($person) => $person->canShowName());
+$scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
+$people = $linked_individuals->filter(static fn ($person) => $person->canShowName() && ($scope === null || isset($scope->people[$person->xref()])));
 $marks = [];
 foreach ($people as $person) {
     $rect = Face::mark($person, $file);
@@ -140,7 +141,7 @@ foreach ($people as $person) {
         <?php endforeach ?>
         <details><summary>Detalhes</summary>
             <p><?= e($file->filename()) ?> · <?= e($file->format()) ?></p>
-            <a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_view=professional') ?>">Ficha completa</a>
+            <?php if ($scope === null) : ?><a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_view=professional') ?>">Ficha completa</a><?php endif ?>
         </details>
     </aside>
 </article>

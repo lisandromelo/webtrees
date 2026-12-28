@@ -18,7 +18,9 @@ use Fisharebest\Webtrees\Services\LinkedRecordService;
             <?php foreach ($featured->facts(['DATE', 'PLAC']) as $fact) : ?>
                 <span><?= e($fact->value()) ?></span>
             <?php endforeach ?>
+            <?php $scope = \Fisharebest\Webtrees\VisitorBranch::active($tree); ?>
             <?php foreach (Registry::container()->get(LinkedRecordService::class)->linkedIndividuals($featured) as $member) : ?>
+                <?php if ($scope !== null && !isset($scope->people[$member->xref()])) continue; ?>
                 <a href="<?= e($member->url()) ?>"><?= $member->fullName() ?></a>
             <?php endforeach ?>
             </div>

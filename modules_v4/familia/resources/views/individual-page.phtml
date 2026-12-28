@@ -15,9 +15,10 @@ if (!$theme->simpleView()) {
     echo view('::individual-page', compact('record', 'tree', 'age', 'users', 'shares', 'clipboard_facts', 'sidebars', 'tabs', 'individual_media', 'can_upload_media'));
     return;
 }
+$scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
 $params = ['tree' => $tree->name(), 'xref' => $record->xref(), 'url' => $record->url()];
 $key = 'familia_person_' . $tree->id();
-if (\Fisharebest\Webtrees\Auth::id() === null && ($_GET['familia_me'] ?? '') === '1' && $record->canShowName()) {
+if ($scope === null && \Fisharebest\Webtrees\Auth::id() === null && ($_GET['familia_me'] ?? '') === '1' && $record->canShowName()) {
     Session::put($key, $record->xref());
 }
 $reference = $theme->personalProfile($tree);
@@ -36,8 +37,8 @@ $reference = $theme->personalProfile($tree);
             <p><?= $record->lifespan() ?></p>
             <div class="fm-actions">
                 <a href="<?= e($theme->treeChartUrl($record, 'both')) ?>">Ver na árvore</a>
-                <a href="<?= e($theme->relationshipUrl($record, $reference)) ?>">Como somos parentes?</a>
-                <?php if (\Fisharebest\Webtrees\Auth::id() === null && $record->canShowName() && $reference !== $record) : ?>
+                <?php if ($scope === null) : ?><a href="<?= e($theme->relationshipUrl($record, $reference)) ?>">Como somos parentes?</a><?php endif ?>
+                <?php if ($scope === null && \Fisharebest\Webtrees\Auth::id() === null && $record->canShowName() && $reference !== $record) : ?>
                     <a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_me=1') ?>">Este é meu perfil</a>
                 <?php endif ?>
                 <?php if ($record->canEdit() && $can_upload_media) : ?>
@@ -82,6 +83,15 @@ $reference = $theme->personalProfile($tree);
             </div>
         </details>
     <?php endif ?>
+    <?php if ($scope !== null) : ?>
+        <?php $profile = \FamiliaTheme\TreeGraph::profile($record, $reference); ?>
+        <?php foreach ($profile['family'] as $relative) : ?>
+            <p><?= e($relative['role']) ?> · <a href="<?= e($scope->people[$relative['id']]->url()) ?>"><?= e($relative['name']) ?></a></p>
+        <?php endforeach ?>
+        <?php foreach ($profile['facts'] as $fact) : ?>
+            <p><strong><?= e($fact['label']) ?></strong> <?= e($fact['date']) ?> <?= e($fact['place']) ?></p>
+        <?php endforeach ?>
+    <?php else : ?>
     <?php foreach ($record->childFamilies() as $family) : ?>
         <h3>Pais</h3>
         <div class="fm-actions">
@@ -119,5 +129,6 @@ $reference = $theme->personalProfile($tree);
     <?php endforeach ?>
     <h2 class="mt-4"><?= $record->canEdit() ? 'História, fotos e inclusão de familiares' : 'História e fotos' ?></h2>
     <?= view('individual-page-tabs', compact('record', 'tabs')) ?>
+    <?php endif ?>
 </article>
 <?= view('modals/ajax') ?>

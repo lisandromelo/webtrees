@@ -5,6 +5,14 @@ declare(strict_types=1);
 namespace Fisharebest\Webtrees\Module;
 
 use Fisharebest\Webtrees\DB;
+use Fisharebest\Webtrees\VisitorBranch;
+use Fisharebest\Webtrees\Http\Controllers\IndividualPage;
+use Fisharebest\Webtrees\Http\Controllers\MediaPage;
+use Fisharebest\Webtrees\Http\Controllers\MediaFileThumbnail;
+use Fisharebest\Webtrees\Http\Controllers\MediaFileDownload;
+use Fisharebest\Webtrees\Http\Controllers\TomSelectIndividual;
+use Psr\Http\Server\MiddlewareInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Http\Exceptions\HttpForbiddenException;
 use Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException;
@@ -29,7 +37,7 @@ use function hash;
 use function bin2hex;
 use function time;
 
-return new class extends AbstractModule implements ModuleConfigInterface, ModuleCustomInterface
+return new class extends AbstractModule implements ModuleConfigInterface, ModuleCustomInterface, MiddlewareInterface
 {
     use ModuleConfigTrait;
     use ModuleCustomTrait;
@@ -54,6 +62,33 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
     public function boot(): void
     {
         View::registerNamespace('family-visitor-links', $this->resourcesFolder() . 'views/');
+    }
+
+    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+    {
+        $tree = $request->getAttribute('tree');
+        if ($tree instanceof Tree && Session::get('family_visitor_branch') && Session::get('family_visitor_tree_id') !== $tree->id()) {
+            throw new HttpForbiddenException();
+        }
+        $scope = $tree instanceof Tree ? VisitorBranch::active($tree) : null;
+        if ($scope !== null) {
+            $controller = $request->getAttribute('route')->controller;
+            $xref = $request->getAttribute('xref') ?? $request->getQueryParams()['xref'] ?? '';
+            if (!is_string($xref)) throw new HttpForbiddenException();
+            $allowed = match ($controller) {
+                TreePage::class, MediaListModule::class, TomSelectIndividual::class => true,
+                IndividualPage::class => isset($scope->people[$xref]),
+                MediaPage::class, MediaFileThumbnail::class, MediaFileDownload::class => isset($scope->media[$xref]),
+                ModuleAction::class => $request->getAttribute('module') === '_familia_' && match ($request->getAttribute('action')) {
+                    'People', 'Memory' => true,
+                    'Chart', 'TreeData', 'Profile', 'Portrait' => isset($scope->people[$xref]),
+                    default => false,
+                },
+                default => false,
+            };
+            if (!$allowed) throw new HttpForbiddenException();
+        }
+        return $handler->handle($request);
     }
 
     public function getAdminAction(ServerRequestInterface $request): ResponseInterface
@@ -99,8 +134,36 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
             'trees'      => $trees,
             'links'      => $links,
             'create_url' => $this->actionUrl('Create', $tree),
+            'unions_url' => $this->actionUrl('Unions', $tree),
             'revoke_url' => $this->actionUrl('Revoke', $tree),
         ]);
+    }
+
+    private function unions(Individual $person): array
+    {
+        $unions = [];
+        foreach ($person->spouseFamilies() as $family) {
+            if (!$family->canShow()) continue;
+            $names = [];
+            foreach ($family->spouses() as $partner) {
+                if ($partner instanceof Individual && $partner->xref() !== $person->xref() && $partner->canShowName()) {
+                    $names[] = strip_tags($partner->fullName());
+                }
+            }
+            if ($names !== []) $unions[$family->xref()] = implode(' / ', $names);
+        }
+        return $unions;
+    }
+
+    public function getUnionsAction(ServerRequestInterface $request): ResponseInterface
+    {
+        if (!Auth::isAdmin()) throw new HttpForbiddenException();
+        $tree = $this->findTree(Validator::queryParams($request)->integer('tree_id'));
+        if (!$tree) throw new HttpNotFoundException();
+        $xref = Validator::queryParams($request)->isXref()->string('xref');
+        $person = Registry::individualFactory()->make($xref, $tree);
+        if (!$person instanceof Individual) throw new HttpNotFoundException();
+        return response($this->unions($person), headers: ['cache-control' => 'private, no-store']);
     }
 
     public function postCreateAction(ServerRequestInterface $request): ResponseInterface
@@ -112,6 +175,13 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
         $tree = $this->findTree($tree_id);
         if ($tree === null) { throw new HttpNotFoundException(); }
         $default_xref = $this->defaultXref($request, $tree);
+        $branch = Validator::parsedBody($request)->string('branch', '');
+        if ($branch !== '') {
+            $person = $default_xref === '' ? null : Registry::individualFactory()->make($default_xref, $tree);
+            if (!$person instanceof Individual || ($branch !== 'all' && !isset($this->unions($person)[$branch]))) {
+                throw new HttpNotFoundException();
+            }
+        }
         $token = bin2hex(random_bytes(32));
         $expires_at = $days > 0 ? date('Y-m-d H:i:s', time() + min($days, 3650) * 86400) : null;
         DB::table(self::TABLE)->insert([
@@ -120,6 +190,7 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
             'created_at' => date('Y-m-d H:i:s'),
             'expires_at' => $expires_at,
             'label' => $label,
+            'branch' => $branch ?: null,
             'default_xref' => $default_xref !== '' ? $default_xref : null,
         ]);
         // Token is shown once so the administrator can copy it. Only the hash is stored.
@@ -210,6 +281,11 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
         }
         Session::put('family_visitor_link_id', (int) $link->id);
         Session::put('family_visitor_tree_id', (int) $link->tree_id);
+        if (!$pwa && !empty($link->branch)) {
+            Session::put('family_visitor_branch', $link->branch);
+            Session::put('familia_view', 'simple');
+            Session::put('theme', '_familia_');
+        }
 
         $default_xref = $this->storedXref($link);
         $individual = $default_xref === '' ? null : Registry::individualFactory()->make($default_xref, $tree);
@@ -223,6 +299,12 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
         $destination = $pwa
             ? rtrim(Validator::attributes($request)->string('base_url'), '/') . '/pwa/'
             : route(TreePage::class, ['tree' => $tree->name()]);
+        if (!$pwa && !empty($link->branch) && $individual instanceof Individual && $individual->canShow()) {
+            $destination = route(ModuleAction::class, [
+                'module' => '_familia_', 'action' => 'Chart', 'tree' => $tree->name(),
+                'xref' => $individual->xref(), 'mode' => 'both', 'spouses' => '1', 'branch' => $link->branch,
+            ]);
+        }
         return redirect($destination)
             ->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Referrer-Policy', 'no-referrer');

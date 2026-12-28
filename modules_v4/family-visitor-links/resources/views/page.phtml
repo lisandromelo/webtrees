@@ -89,6 +89,14 @@ foreach ($links as $link) {
                     <div class="form-text">Quem abrir o link entra na página da árvore, com os gráficos nesta pessoa. A pessoa padrão da árvore continua a mesma. Deixe em branco para usar a padrão da árvore.</div>
                 </div>
 
+                <div class="col-12" id="fvl-branch-field" hidden>
+                    <label class="form-label" for="fvl-branch">Visualização inicial</label>
+                    <select class="form-select" id="fvl-branch" name="branch" data-url="<?= e($unions_url) ?>">
+                        <option value="">Pessoa inicial</option>
+                        <option value="all">Ramo familiar · Todos os cônjuges</option>
+                    </select>
+                    <div class="form-text">O ramo mostra os descendentes e os antepassados do casal. O visitante pode explorar outras pessoas.</div>
+                </div>
                 <div class="col-12 col-md-6 col-lg-3">
                     <label class="form-label" for="fvl-days">Validade em dias</label>
                     <input class="form-control" id="fvl-days" name="days" type="number" min="1" max="3650" inputmode="numeric" placeholder="Sem limite">
@@ -105,9 +113,31 @@ foreach ($links as $link) {
                     <p class="form-text mb-0">A identificação é opcional. Deixe a validade em branco para um link sem data de expiração.</p>
                 </div>
             </form>
-            <?php if ($trees->count() > 1) : ?>
                 <?php View::push('javascript') ?>
                 <script>
+                    const branchPerson = document.getElementById('default_xref');
+                    const branchSelect = document.getElementById('fvl-branch');
+                    let request;
+                    branchPerson.addEventListener('change', async () => {
+                        request?.abort();
+                        branchSelect.length = 2;
+                        branchSelect.value = '';
+                        branchSelect.parentElement.hidden = !branchPerson.value;
+                        if (!branchPerson.value) return;
+                        request = new AbortController();
+                        const url = new URL(branchSelect.dataset.url, location.href);
+                        url.searchParams.set('tree_id', branchPerson.form.elements.tree_id.value);
+                        url.searchParams.set('xref', branchPerson.value);
+                        try {
+                            const response = await fetch(url, {signal: request.signal});
+                            const unions = await response.json();
+                            for (const [id, name] of Object.entries(unions)) {
+                                branchSelect.add(new Option('Ramo familiar · ' + name, id));
+                            }
+                        } catch (error) {
+                            if (error.name !== 'AbortError') branchSelect.options[1].text += ' (uniões indisponíveis)';
+                        }
+                    });
                     document.getElementById('fvl-tree')?.addEventListener('change', () => {
                         const treeSelect = document.getElementById('fvl-tree');
                         const personSelect = document.getElementById('default_xref');
@@ -126,7 +156,6 @@ foreach ($links as $link) {
                     });
                 </script>
                 <?php View::endpush() ?>
-            <?php endif ?>
         <?php endif ?>
     </div>
 </div>

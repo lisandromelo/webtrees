@@ -130,7 +130,7 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                     </nav>
                 <?php endif ?>
                 <div class="fm-top-actions">
-                    <?php if ($tree !== null) : ?>
+                    <?php if ($tree !== null && \Fisharebest\Webtrees\VisitorBranch::active($tree) === null) : ?>
                         <a class="fm-text-button" href="<?= e((string) $switch) ?>"><?= $simple ? 'Visão profissional' : 'Visão simplificada' ?></a>
                     <?php endif ?>
                     <?php if ($simple) : ?><details class="fm-account"><summary>Conta</summary><div><?php endif ?>

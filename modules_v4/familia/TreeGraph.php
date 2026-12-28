@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FamiliaTheme;
 
+use Fisharebest\Webtrees\VisitorBranch;
 use Fisharebest\Webtrees\Family;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
@@ -14,17 +15,26 @@ final class TreeGraph
     private const int MAX_DEPTH = 16;
 
     /**
-     * @return array{root:string,people:list<array<string,mixed>>,truncated:bool}
+     * @return array{root:string,branch:string,people:list<array<string,mixed>>,truncated:bool}
      */
-    public static function payload(Individual $root, string $mode, bool $spouses): array
+    public static function payload(Individual $root, string $mode, bool $spouses, string $branch = '', int $generations = 5): array
     {
         $people = [];
         $truncated = false;
 
-        self::collect($root, $mode, $spouses, $people, $truncated);
+        $scope = VisitorBranch::active($root->tree());
+        if ($scope !== null) $branch = $root->xref() === $scope->root ? $scope->branch : '';
+        $generations = max(1, min(self::MAX_DEPTH, $generations));
+        if ($branch !== '' && $branch !== 'all' && !$root->spouseFamilies()->contains(
+            static fn (Family $family) => $family->xref() === $branch
+        )) {
+            $branch = '';
+        }
+        self::collect($root, $mode, $spouses, $people, $truncated, $branch, $generations);
 
         return [
             'root' => $root->xref(),
+            'branch' => $branch,
             'people' => array_values($people),
             'truncated' => $truncated,
         ];
@@ -33,8 +43,9 @@ final class TreeGraph
     /**
      * @param array<string,array<string,mixed>> $people
      */
-    private static function collect(Individual $root, string $mode, bool $spouses, array &$people, bool &$truncated): void
+    private static function collect(Individual $root, string $mode, bool $spouses, array &$people, bool &$truncated, string $branch, int $generations): void
     {
+        $scope = VisitorBranch::active($root->tree());
         $queue = [[$root, 0, 'root']];
         $seen = [];
 
@@ -42,7 +53,7 @@ final class TreeGraph
             [$person, $depth, $reason] = array_shift($queue);
             $xref = $person->xref();
 
-            if (isset($seen[$xref])) {
+            if (isset($seen[$xref]) || ($scope !== null && !isset($scope->people[$xref]))) {
                 continue;
             }
 
@@ -54,12 +65,19 @@ final class TreeGraph
             $seen[$xref] = true;
             $people[$xref] = self::person($person);
 
+            if ($reason === 'root' && $branch !== '' && $branch !== 'all') {
+                $units = array_values(array_filter($people[$xref]['familyUnits'], static fn ($unit) => $unit['id'] === $branch));
+                $people[$xref]['familyUnits'] = $units;
+                $people[$xref]['spouses'] = $units[0]['partners'] ?? [];
+                $people[$xref]['children'] = $units[0]['children'] ?? [];
+            }
             if ($reason === 'spouse' || $reason === 'sibling') {
                 continue;
             }
 
-            if ($reason !== 'child' && ($mode === 'asc' || $mode === 'both')) {
+            if ($depth + 1 < $generations && $reason !== 'child' && ($mode === 'asc' || $mode === 'both')) {
                 foreach ($person->childFamilies() as $family) {
+                    if ($scope !== null) continue;
                     foreach ($family->children() as $sibling) {
                         if ($sibling->canShowName() && !isset($seen[$sibling->xref()])) {
                             $queue[] = [$sibling, $depth, 'sibling'];
@@ -71,8 +89,10 @@ final class TreeGraph
                 }
             }
 
-            if ($reason !== 'parent' && ($mode === 'desc' || $mode === 'both')) {
+            if ($depth + 1 < $generations && $reason !== 'parent' && ($mode === 'desc' || $mode === 'both')) {
                 foreach (self::children($person) as $child) {
+                    if ($reason === 'root' && $branch !== '' && $branch !== 'all' &&
+                        !in_array($child->xref(), $units[0]['children'] ?? [], true)) continue;
                     $queue[] = [$child, $depth + 1, 'child'];
                 }
             }
@@ -80,7 +100,8 @@ final class TreeGraph
             if ($spouses) {
                 foreach (self::spouses($person) as $spouse) {
                     if (!isset($seen[$spouse->xref()])) {
-                        $queue[] = [$spouse, $depth, 'spouse'];
+                        if ($reason === 'root' && !in_array($spouse->xref(), $people[$xref]['spouses'], true)) continue;
+                        $queue[] = [$spouse, $depth, $reason === 'root' && $branch !== '' ? 'parent' : 'spouse'];
                     }
                 }
             }
@@ -120,7 +141,9 @@ final class TreeGraph
         }
 
         $units = [];
+        $scope = VisitorBranch::active($individual->tree());
         foreach ($individual->spouseFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             if (!$family instanceof Family) {
                 continue;
             }
@@ -152,18 +175,23 @@ final class TreeGraph
                 }
 
                 if ($linked) {
-                    $children[] = $child->xref();
+                    if ($scope === null || isset($scope->people[$child->xref()])) $children[] = $child->xref();
                 }
             }
 
             if ($partners !== [] || $children !== []) {
                 $units[] = [
+                    'id' => $family->xref(),
                     'partners' => $partners,
                     'children' => $children,
                 ];
             }
         }
 
+        if ($scope !== null) {
+            $parents = array_values(array_intersect($parents, array_keys($scope->people)));
+            $spouses = array_values(array_intersect($spouses, array_keys($scope->people)));
+        }
         return [
             'id' => $individual->xref(),
             'name' => $name !== '' ? $name : I18N::translate('Private'),
@@ -187,7 +215,9 @@ final class TreeGraph
     private static function parents(Individual $individual): array
     {
         $parents = [];
+        $scope = VisitorBranch::active($individual->tree());
         foreach ($individual->childFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             if (!$family instanceof Family) {
                 continue;
             }
@@ -207,7 +237,9 @@ final class TreeGraph
     private static function spouses(Individual $individual): array
     {
         $spouses = [];
+        $scope = VisitorBranch::active($individual->tree());
         foreach ($individual->spouseFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             if (!$family instanceof Family) {
                 continue;
             }
@@ -227,12 +259,14 @@ final class TreeGraph
     private static function children(Individual $individual): array
     {
         $children = [];
+        $scope = VisitorBranch::active($individual->tree());
         foreach ($individual->spouseFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             if (!$family instanceof Family) {
                 continue;
             }
             foreach ($family->children() as $child) {
-                if ($child instanceof Individual) {
+                if ($child instanceof Individual && ($scope === null || isset($scope->people[$child->xref()]))) {
                     $children[$child->xref()] = $child;
                 }
             }
@@ -258,6 +292,7 @@ final class TreeGraph
 
     public static function profile(Individual $person, Individual|null $reference): array
     {
+        $scope = VisitorBranch::active($person->tree());
         $profile = self::person($person);
         $profile['photos'] = [];
         $profile['facts'] = [];
@@ -293,9 +328,10 @@ final class TreeGraph
         }
         $timeline = $person->facts(['BIRT', 'BAPM', 'CHR', 'EDUC', 'OCCU', 'RESI', 'EMIG', 'IMMI', 'DEAT', 'BURI']);
         foreach ($person->spouseFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             $timeline = $timeline->merge($family->facts(['MARR', 'DIV', 'ENGA', '_NMR']));
             foreach ($family->children() as $child) {
-                if ($child->canShowName()) {
+                if ($child->canShowName() && ($scope === null || isset($scope->people[$child->xref()]))) {
                     $timeline = $timeline->merge($child->facts(['BIRT']));
                 }
             }
@@ -317,6 +353,7 @@ final class TreeGraph
         }
         $siblings = [];
         foreach ($person->childFamilies() as $family) {
+            if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             foreach ($family->children() as $child) {
                 if ($child->xref() !== $person->xref()) {
                     $siblings[] = $child;
@@ -325,7 +362,7 @@ final class TreeGraph
         }
         foreach (['Pai ou mãe' => self::parents($person), 'Irmão ou irmã' => $siblings, 'Cônjuge' => self::spouses($person), 'Filho ou filha' => self::children($person)] as $role => $members) {
             foreach ($members as $member) {
-                if (!$member->canShowName() || isset($profile['family'][$member->xref()])) {
+                if (($scope !== null && !isset($scope->people[$member->xref()])) || !$member->canShowName() || isset($profile['family'][$member->xref()])) {
                     continue;
                 }
                 $profile['family'][$member->xref()] = [

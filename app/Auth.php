@@ -164,6 +164,7 @@ class Auth
         Session::forget('family_visitor_link_id');
         Session::forget('family_visitor_tree_id');
         Session::forget('family_visitor_default_xref');
+        Session::forget('family_visitor_branch');
         Session::regenerate();
         Session::put('wt_user', $user->id());
     }
@@ -191,6 +192,7 @@ class Auth
             Session::forget('family_visitor_link_id');
             Session::forget('family_visitor_tree_id');
             Session::forget('family_visitor_default_xref');
+            Session::forget('family_visitor_branch');
 
             return false;
         }

@@ -12,43 +12,57 @@ use Fisharebest\Webtrees\Module\FamilyListModule;
 use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Media;
 
+$scope = \Fisharebest\Webtrees\VisitorBranch::active($tree);
 $me = $theme->personalProfile($tree);
 $personal = $me !== null;
 $person = $personal ? $me : $tree->significantIndividual(Auth::user());
 $today = Registry::timestampFactory()->todayJulianDay();
 $events = Registry::container()->get(CalendarService::class)
-    ->getEventsList($today, $today + 30, 'BIRT|MARR', true, 'anniv', $tree)->take(8);
-$media = DB::table('media')->where('m_file', $tree->id())->orderBy('m_id')->get()
+    ->getEventsList($today, $today + 30, 'BIRT|MARR', true, 'anniv', $tree)->filter(static fn ($fact) => $scope === null || $scope->includes($fact->record()))->take(8);
+$media = DB::table('media')->where('m_file', $tree->id())->when($scope, static fn ($query) => $query->whereIn('m_id', array_keys($scope->media)))->orderBy('m_id')->get()
     ->map(Registry::mediaFactory()->mapper($tree))
     ->filter(static fn ($item) => $item?->canShow() && $item->firstImageFile() !== null)->values();
 $featured = $media->isEmpty() ? null : $media[$today % $media->count()];
 $changes = DB::table('change')->where('gedcom_id', $tree->id())
-    ->where('status', ChangeStatus::Accepted->value)->orderByDesc('change_id')->limit(60)->get()
+    ->where('status', ChangeStatus::Accepted->value)->when($scope, static fn ($query) => $query->whereIn('xref', array_merge(array_keys($scope->people), array_keys($scope->media))))->orderByDesc('change_id')->limit(60)->get()
     ->unique('xref')->map(static fn ($row) => [
         'item' => Registry::gedcomRecordFactory()->make($row->xref, $tree),
         'date' => Registry::timestampFactory()->fromString($row->change_time)->format('d/m/Y'),
         'new' => $row->old_gedcom === null || $row->old_gedcom === '',
     ])->filter(static fn ($entry) => $entry['item']?->canShow() && ($entry['item'] instanceof Individual || $entry['item'] instanceof Media))->take(6);
 $counts = [
-    'Pessoas' => [$theme->peopleUrl($tree), DB::table('individuals')->where('i_file', $tree->id())->count()],
-    'Famílias' => [Registry::container()->get(FamilyListModule::class)->listUrl($tree), DB::table('families')->where('f_file', $tree->id())->count()],
+    'Pessoas' => [$theme->peopleUrl($tree), $scope ? count($scope->people) : DB::table('individuals')->where('i_file', $tree->id())->count()],
+    ...($scope === null ? [
+        'Famílias' => [Registry::container()->get(FamilyListModule::class)->listUrl($tree), DB::table('families')->where('f_file', $tree->id())->count()],
+    ] : []),
     'Fotos' => [$theme->memoriesUrl($tree), $media->count()],
 ];
 ?>
 <section class="fm-home-top">
     <h1><?= e($tree->title()) ?></h1>
+    <?php if ($scope !== null) : ?>
+        <form method="get" action="<?= e(strtok($theme->peopleUrl($tree), '?')) ?>">
+            <?php parse_str((string) parse_url($theme->peopleUrl($tree), PHP_URL_QUERY), $params); ?>
+            <?php if (isset($params['route'])) : ?>
+                <input type="hidden" name="route" value="<?= e($params['route']) ?>">
+            <?php endif ?>
+            <input class="form-control" type="search" name="query" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
+            <button class="fm-btn">Buscar</button>
+        </form>
+    <?php else : ?>
     <form method="post" action="<?= e(route(SearchQuickAction::class, ['tree' => $tree->name()])) ?>">
         <?= csrf_field() ?>
         <input class="form-control" type="search" name="query" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
         <button class="fm-btn">Buscar</button>
     </form>
+    <?php endif ?>
 </section>
 <div class="fm-actions">
     <a href="<?= e($personal ? $theme->treeChartUrl($person, 'both') : $theme->treeUrl($tree)) ?>"><?= $personal ? 'Minha árvore' : 'Explorar a árvore' ?></a>
     <?php if ($personal || Auth::id() === null) : ?>
         <a href="<?= e($personal ? $person->url() : $theme->peopleUrl($tree)) ?>"><?= $personal ? 'Meu perfil' : 'Escolher meu perfil' ?></a>
     <?php endif ?>
-    <a href="<?= e($theme->relationshipUrl($person)) ?>">Ver parentesco</a>
+    <?php if ($scope === null) : ?><a href="<?= e($theme->relationshipUrl($person)) ?>">Ver parentesco</a><?php endif ?>
     <?php if (Auth::isManager($tree)) : ?>
         <a href="<?= e(route(AddUnlinked::class, ['tree' => $tree->name(), 'url' => $theme->peopleUrl($tree)])) ?>">Adicionar pessoa</a>
     <?php endif ?>
