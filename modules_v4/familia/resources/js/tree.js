@@ -14,12 +14,13 @@
     const TREE_ZOOM_MIN = 0.25;
     const TREE_ZOOM_MAX = 2.5;
 
+    const mobile = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)');
     const state = {
         branches: new Map(),
         root: app.dataset.root,
         mode: app.dataset.mode || 'both',
         spouses: app.dataset.spouses === '1',
-        zoom: 1,
+        zoom: mobile.matches ? 1.3 : 1,
         people: [],
         truncated: false,
         expanded: false,
@@ -46,6 +47,20 @@
     const referenceName = document.getElementById('tree-reference-name');
     const spousesToggle = document.getElementById('tree-spouses');
     const personSelect = document.getElementById('xref');
+    const toolsToggle = wrap.querySelector('.fm-tree-tools-toggle');
+    const toggleTools = open => {
+        if (!open) {
+            wrap.querySelector('.fm-options').open = false;
+            personSelect.tomselect?.close();
+        }
+        toolsToggle.setAttribute('aria-expanded', String(open));
+        wrap.classList.toggle('fm-tools-open', open);
+        toolsToggle.textContent = open ? 'Recolher' : 'Ferramentas';
+    };
+    toolsToggle.addEventListener('click', () => toggleTools(!wrap.classList.contains('fm-tools-open')));
+    viewport.addEventListener('click', () => {
+        if (wrap.classList.contains('fm-tools-open')) toggleTools(false);
+    });
 
     const sizeTree = () => {
         const bottom = document.querySelector('.fm-simple-nav, .fm-bottom-nav');
@@ -724,6 +739,10 @@
     };
 
     const showNearbyGenerations = () => {
+        if (mobile.matches) {
+            centerTree();
+            return;
+        }
         const canvas = viewport.querySelector('.tree-canvas');
         const focus = document.getElementById('tree-focus');
         if (!canvas || !focus) {
@@ -846,7 +865,7 @@
     });
     wrap.querySelector('[data-action="fit"]')?.addEventListener('click', fitTree);
     wrap.querySelector('[data-action="center"]')?.addEventListener('click', () => {
-        zoomTree(1);
+        zoomTree(mobile.matches ? 1.3 : 1);
         centerTree();
     });
     wrap.querySelector('[data-action="expand"]')?.addEventListener('click', () => setExpanded(!state.expanded));
@@ -864,6 +883,7 @@
     });
     personSelect?.addEventListener('change', () => {
         if (personSelect.value) {
+            toggleTools(false);
             const id = personSelect.value;
             loadTree(id, state.mode, state.spouses);
             if (personSelect.tomselect) {

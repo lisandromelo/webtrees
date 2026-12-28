@@ -53,6 +53,7 @@ $chart_url = method_exists($theme, 'treeChartUrl') ? $theme->treeChartUrl($indiv
             <button type="button" class="fm-toggle-profile" aria-controls="fm-profile-panel" aria-expanded="false" aria-label="Expandir perfil">›</button>
             <span class="fm-tree-count" aria-live="polite"></span>
             <strong id="tree-reference-name" aria-live="polite"><?= e(strip_tags($individual->fullName())) ?></strong>
+            <button type="button" class="fm-tree-tools-toggle" aria-expanded="false">Ferramentas</button>
             <?php $personal = $theme->personalProfile($tree); ?>
             <?php if ($personal !== null) : ?>
                 <a class="pill" id="fm-my-tree" data-id="<?= e($personal->xref()) ?>" href="<?= e($theme->treeChartUrl($personal, 'both')) ?>" <?= $personal->xref() === $individual->xref() ? 'hidden' : '' ?>>Minha árvore</a>
