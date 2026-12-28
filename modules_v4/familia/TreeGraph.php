@@ -97,10 +97,7 @@ final class TreeGraph
         $photo = '';
 
         if ($visible) {
-            $file = $individual->findHighlightedMediaFile();
-            if ($file !== null && $file->isImage()) {
-                $photo = $file->imageUrl(86, 86, 'crop');
-            }
+            $photo = Face::portraitUrl($individual, 86);
         }
 
         $birth = $visible ? $individual->getBirthDate()->yearOnly()->display() : '';
@@ -277,7 +274,7 @@ final class TreeGraph
         $profile['birth'] = strip_tags($birth->display());
         $profile['age'] = (new \Fisharebest\Webtrees\Age($birth, $end))->toString();
         $profile['place'] = $person->getBirthPlace()->gedcomName();
-        foreach ($person->facts(['OBJE']) as $fact) {
+        foreach ($person->facts(['OBJE'], false, null, true) as $fact) {
             $media = $fact->target();
             if ($media instanceof \Fisharebest\Webtrees\Media && $media->canShow()) {
                 $file = $media->firstImageFile();
@@ -331,11 +328,10 @@ final class TreeGraph
                 if (!$member->canShowName() || isset($profile['family'][$member->xref()])) {
                     continue;
                 }
-                $file = $member->findHighlightedMediaFile();
                 $profile['family'][$member->xref()] = [
                     'id' => $member->xref(), 'role' => $role, 'name' => strip_tags($member->fullName()),
                     'years' => strip_tags($member->lifespan()),
-                    'photo' => $file?->isImage() ? $file->imageUrl(80, 80, 'crop') : '',
+                    'photo' => Face::portraitUrl($member, 80),
                     'initials' => self::initials(strip_tags($member->fullName())),
                 ];
             }

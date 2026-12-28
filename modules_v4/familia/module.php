@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Fisharebest\Webtrees\Module;
 
 use FamiliaTheme\TreeGraph;
+use FamiliaTheme\Face;
 use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Http\Controllers\HomePage;
 use Fisharebest\Webtrees\Http\Controllers\SearchGeneral;
@@ -26,6 +27,7 @@ use function response;
 use function route;
 
 require_once __DIR__ . '/TreeGraph.php';
+require_once __DIR__ . '/Face.php';
 
 return new class extends AbstractModule implements ModuleThemeInterface, ModuleCustomInterface {
     use ModuleThemeTrait;
@@ -73,6 +75,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         View::registerCustomView('::tree-page', 'familia::tree-page');
         View::registerCustomView('::individual-page', 'familia::individual-page');
         View::registerCustomView('::media-page', 'familia::media-page');
+        View::registerCustomView('::edit/reorder-media', 'familia::reorder-media');
         View::registerCustomView('::modules/media-list/page', 'familia::gallery');
         View::registerCustomView('::modules/hourglass-chart/page', 'familia::hourglass-page');
     }
@@ -340,6 +343,18 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         ]);
     }
 
+    public function getMemoryAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $previous = Validator::queryParams($request)->isXref()->string('other_memory');
+        $media = \Fisharebest\Webtrees\DB::table('media')->where('m_file', $tree->id())->where('m_id', '<>', $previous)->get()
+            ->map(Registry::mediaFactory()->mapper($tree))
+            ->filter(static fn ($item) => $item?->canShow() && $item->firstImageFile() !== null);
+        if ($media->isEmpty()) return response('');
+        $featured = $media->random();
+        return response(view('familia::memory', compact('tree', 'featured', 'media')));
+    }
+
     public function getPeopleAction(ServerRequestInterface $request): ResponseInterface
     {
         $tree = Validator::attributes($request)->tree();
@@ -356,13 +371,112 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         ]);
     }
 
+    public function getFaceReferencesAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        if (!Auth::isEditor($tree)) return response([]);
+        $xref = Validator::queryParams($request)->isXref()->string('xref');
+        $records = \Fisharebest\Webtrees\DB::table('individuals')->where('i_file', $tree->id())
+            ->where('i_gedcom', 'like', '%2 _FM_FACE %')->get()
+            ->map(Registry::individualFactory()->mapper($tree));
+        $references = [];
+        foreach ($records as $person) {
+            if (!$person->canShowName() || !$person->canEdit()) continue;
+            foreach ($person->facts(['OBJE'], false, null, true) as $fact) {
+                if ($fact->isPendingAddition() || $fact->attribute('_FM_FACE') === '') continue;
+                $media = $fact->target();
+                if (!$media instanceof \Fisharebest\Webtrees\Media || $media->xref() === $xref || !$media->canShow()) continue;
+                $file = $media->firstImageFile();
+                if (!$file || !($rect = Face::mark($person, $file))) continue;
+                $references[] = [
+                    'id' => $person->xref(), 'name' => strip_tags($person->fullName()),
+                    'rect' => $rect, 'src' => $file->imageUrl(1000, 1000, 'contain'),
+                ];
+            }
+        }
+        return response($references, headers: ['cache-control' => 'private, no-store']);
+    }
+
+    public function getFaceSearchAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $query = trim(Validator::queryParams($request)->string('query'));
+        if (!Auth::isEditor($tree) || mb_strlen($query) < 2) return response([]);
+        $people = Registry::container()->get(\Fisharebest\Webtrees\Services\SearchService::class)
+            ->searchIndividualNames([$tree], preg_split('/\s+/', $query), 0, 15);
+        return response($people->filter(static fn ($person) => $person->canShowName() && $person->canEdit())
+            ->map(static fn ($person) => ['id' => $person->xref(), 'name' => strip_tags($person->fullName() . ' ' . $person->lifespan())])
+            ->values()->all(), headers: ['cache-control' => 'private, no-store']);
+    }
+
+    public function postFaceAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $body = Validator::parsedBody($request);
+        $ids = Validator::parsedBody($request)->isXref();
+        $media = Auth::checkMediaAccess(Registry::mediaFactory()->make($ids->string('xref'), $tree), true);
+        $person = Auth::checkIndividualAccess(Registry::individualFactory()->make($ids->string('person'), $tree), true);
+        $file = $media->firstImageFile();
+        $rect = Face::rectangle($body->string('rectangle'));
+        $remove = $body->boolean('remove', false);
+        if (!$person->canShowName() || !$file || $file->factId() !== $body->string('fact_id') ||
+            !($remove ? Face::remove($person, $file) : ($rect !== null && Face::save($person, $file, $rect, $body->boolean('portrait', false))))) {
+            return response(['error' => 'Não foi possível salvar a marcação. Confira a foto e a pessoa selecionada.']);
+        }
+        return response(['pending' => $person->isPendingAddition(), 'name' => strip_tags($person->fullName()),
+            'portrait' => Face::portraitUrl($person)]);
+    }
+
+    public function getPortraitAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $person = Auth::checkIndividualAccess(Registry::individualFactory()->make(Validator::queryParams($request)->isXref()->string('xref'), $tree));
+        $file = Face::preferred($person);
+        if (!$person->canShowName() || !$file || !$file->media()->canShow() || !($rect = Face::mark($person, $file))) {
+            throw new \Fisharebest\Webtrees\Http\Exceptions\HttpNotFoundException('Retrato indisponível');
+        }
+        if (Auth::needsWatermark($tree)) {
+            return redirect($file->imageUrl(320, 320, 'crop'));
+        }
+        return response(Face::crop($file, $rect), headers: ['content-type' => 'image/jpeg', 'cache-control' => 'private, no-store']);
+    }
+
+    public function postCaptionAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $body = Validator::parsedBody($request);
+        $media = Auth::checkMediaAccess(Registry::mediaFactory()->make(Validator::parsedBody($request)->isXref()->string('xref'), $tree), true);
+        $id = $body->string('fact_id');
+        $title = trim($body->string('caption'));
+        $fact = $media->facts(['FILE'])->first(static fn ($fact) => $fact->id() === $id && $fact->canEdit());
+        if ($fact === null || $media->firstImageFile()?->factId() !== $id) {
+            return response(['error' => 'A foto mudou. Recarregue a página antes de editar.']);
+        }
+        if ($title === '' || mb_strlen($title) > 255 || preg_match('/[\x00-\x1f\x7f]/', $title)) {
+            return response(['error' => 'Informe uma legenda de até 255 caracteres em uma linha.']);
+        }
+        $title = Registry::elementFactory()->make('OBJE:FILE:TITL')->canonical($title);
+        $original = $fact->gedcom();
+        $updated = preg_replace_callback('/^2 TITL(?: [^\n]*)?(?:\n3 (?:CONT|CONC)(?: [^\n]*)?)*/m',
+            static fn () => '2 TITL ' . $title, $original, 1, $count);
+        if ($count === 0) {
+            $updated .= "\n2 TITL " . $title;
+        }
+        if ($updated !== $original) {
+            $media->updateFact($id, $updated, true);
+        }
+        return response(['caption' => $title, 'fact_id' => md5($updated), 'pending' => $media->isPendingAddition()]);
+    }
+
     public function getProfileAction(ServerRequestInterface $request): ResponseInterface
     {
         $tree = Validator::attributes($request)->tree();
         $xref = Validator::queryParams($request)->isXref()->string('xref');
         $person = Auth::checkIndividualAccess(Registry::individualFactory()->make($xref, $tree), false, true);
 
-        return response(TreeGraph::profile($person, $this->personalProfile($tree)), headers: ['cache-control' => 'private, no-store']);
+        $profile = TreeGraph::profile($person, $this->personalProfile($tree));
+        $profile['deleteButton'] = view('familia::delete-person', ['record' => $person, 'tree' => $tree, 'theme' => $this]);
+        return response($profile, headers: ['cache-control' => 'private, no-store']);
     }
 
     public function getTreeDataAction(ServerRequestInterface $request): ResponseInterface

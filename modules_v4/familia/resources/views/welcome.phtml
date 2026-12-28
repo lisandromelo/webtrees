@@ -57,18 +57,7 @@ $counts = [
     <section>
         <h2>Memória do dia</h2>
         <?php if ($featured !== null) : ?>
-            <div data-gallery>
-                <a data-photo href="<?= e($featured->url()) ?>">
-                    <img class="fm-memory" src="<?= e($featured->firstImageFile()->imageUrl(1200, 850, 'contain')) ?>" alt="<?= e(strip_tags($featured->fullName())) ?>">
-                </a>
-            </div>
-            <h3><?= $featured->fullName() ?></h3>
-            <?php foreach ($featured->facts(['DATE', 'PLAC']) as $fact) : ?>
-                <span><?= e($fact->value()) ?></span>
-            <?php endforeach ?>
-            <?php foreach (Registry::container()->get(LinkedRecordService::class)->linkedIndividuals($featured) as $member) : ?>
-                <a href="<?= e($member->url()) ?>"><?= $member->fullName() ?></a>
-            <?php endforeach ?>
+            <?= view('familia::memory', compact('tree', 'featured', 'media')) ?>
         <?php else : ?>
             <p>As fotografias da família aparecerão aqui.</p>
         <?php endif ?>
@@ -92,8 +81,8 @@ $counts = [
         <?php foreach ($events as $fact) : ?>
             <?php $record = $fact->record(); ?>
             <a class="fm-relative" href="<?= e($record->url()) ?>">
-                <?php if ($record instanceof Individual && ($portrait = $record->findHighlightedMediaFile())?->isImage()) : ?>
-                    <img width="44" height="44" class="rounded-circle" src="<?= e($portrait->imageUrl(88, 88, 'crop')) ?>" alt="">
+                <?php if ($record instanceof Individual && ($portrait = \FamiliaTheme\Face::portraitUrl($record)) !== '') : ?>
+                    <img width="44" height="44" class="rounded-circle" src="<?= e($portrait) ?>" alt="">
                 <?php endif ?>
                 <span><?= $record->fullName() ?><br>
                     <small><?= $fact->label() ?> · <?= e(Registry::timestampFactory()->now()->addDays($fact->jd - $today)->format('d/m')) ?> · <?= $fact->anniv ?> anos</small>

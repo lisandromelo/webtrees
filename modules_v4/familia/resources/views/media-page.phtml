@@ -1,8 +1,10 @@
 <?php
 
-use Fisharebest\Webtrees\Http\Controllers\EditMediaFile;
-use Fisharebest\Webtrees\Http\Controllers\LinkMediaToIndividualModal;
+use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
+use FamiliaTheme\Face;
 use Fisharebest\Webtrees\Http\Controllers\ReorderMedia;
+use Fisharebest\Webtrees\Http\Controllers\DeleteRecord;
+use Fisharebest\Webtrees\Http\Controllers\DeleteFact;
 use Fisharebest\Webtrees\Module\ModuleThemeInterface;
 use Fisharebest\Webtrees\Registry;
 
@@ -14,11 +16,20 @@ if (!$theme->simpleView() || $file === null) {
 }
 $params = ['tree' => $tree->name(), 'xref' => $record->xref()];
 $people = $linked_individuals->filter(static fn ($person) => $person->canShowName());
+$marks = [];
+foreach ($people as $person) {
+    $rect = Face::mark($person, $file);
+    if ($rect !== null) {
+        $marks[] = ['id' => $person->xref(), 'name' => strip_tags($person->fullName()), 'rect' => $rect,
+            'portrait' => Face::preferred($person)?->media() === $record && Face::link($person, $file)?->attribute('_FM_PROFILE') === '1'];
+    }
+}
 ?>
 <?= view('media-page-pending', ['record' => $record]) ?>
-<article class="fm-photo-view">
+<article class="fm-photo-view" data-marks="<?= e(json_encode($marks, JSON_THROW_ON_ERROR)) ?>">
     <div class="fm-photo-stage">
         <img src="<?= e($file->imageUrl(2400, 2400, 'contain')) ?>" alt="<?= e(strip_tags($record->fullName())) ?>">
+        <div class="fm-face-layer"></div>
         <div class="fm-photo-tools">
             <button type="button" data-zoom="-1" aria-label="Reduzir foto">−</button>
             <button type="button" data-zoom="0">100%</button>
@@ -41,21 +52,91 @@ $people = $linked_individuals->filter(static fn ($person) => $person->canShowNam
             <?php endif ?>
         <?php endforeach ?>
         <?php if ($record->canEdit()) : ?>
-            <button type="button" data-wt-href="<?= e(route(EditMediaFile::class, $params + ['fact_id' => $file->factId()])) ?>" data-bs-target="#wt-ajax-modal" data-bs-toggle="modal">Editar legenda</button>
-            <button type="button" data-wt-href="<?= e(route(LinkMediaToIndividualModal::class, $params)) ?>" data-bs-target="#wt-ajax-modal" data-bs-toggle="modal">Identificar pessoa</button>
+            <button type="button" data-edit-caption>Editar legenda</button>
+            <?php if (!$record->isPendingDeletion()) : ?>
+                <button type="button" class="fm-delete-photo"
+                    data-wt-confirm="<?= e('Excluir “' . strip_tags($record->fullName()) . '” do acervo? Todos os vínculos com esta mídia serão removidos.') ?>"
+                    data-wt-post-url="<?= e(route(DeleteRecord::class, $params)) ?>"
+                    data-wt-reload-url="<?= e($theme->memoriesUrl($tree)) ?>">Excluir foto</button>
+            <?php endif ?>
+            <form hidden class="fm-caption" method="post" action="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'Caption', 'tree' => $tree->name()])) ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="xref" value="<?= e($record->xref()) ?>">
+                <input type="hidden" name="fact_id" value="<?= e($file->factId()) ?>">
+                <label>Legenda<input type="text" name="caption" class="form-control" maxlength="255" required value="<?= e($file->title()) ?>"></label>
+                <button type="submit">Salvar</button>
+                <button type="button" data-cancel-caption>Cancelar</button>
+            </form>
+            <p role="status" data-caption-status></p>
+            <button type="button" data-mark>Marcar pessoa</button>
+            <button type="button" data-detect>Detectar rostos</button>
+            <form hidden class="fm-face-form" method="post"
+                action="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'Face', 'tree' => $tree->name()])) ?>"
+                data-search="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'FaceSearch', 'tree' => $tree->name()])) ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="xref" value="<?= e($record->xref()) ?>">
+                <input type="hidden" name="fact_id" value="<?= e($file->factId()) ?>">
+                <input type="hidden" name="rectangle">
+                <p>Clique em um rosto ou arraste para ajustar o recorte. As sugestões usam marcações aprovadas de outras fotos.</p>
+                <div data-suggestions></div>
+                <input type="hidden" name="person">
+                <datalist data-face-options>
+                    <option value="">Selecione uma pessoa</option>
+                    <?php foreach ($people as $person) : ?>
+                        <?php if ($person->canEdit()) : ?>
+                            <option value="<?= e($person->xref()) ?>"><?= $person->fullName() ?></option>
+                        <?php endif ?>
+                    <?php endforeach ?>
+                </datalist>
+                <label><input type="checkbox" name="portrait" value="1"> Usar este rosto como foto de perfil</label>
+                <button type="submit" hidden>Atualizar recorte</button>
+                <button type="button" data-remove-face hidden>Excluir marcação</button>
+                <button type="button" data-cancel-face>Marcação Concluída</button>
+            </form>
+            <?php
+            $models = [];
+            foreach (['tinyFaceDetector' => 'tiny_face_detector', 'faceLandmark68TinyNet' => 'face_landmark_68_tiny', 'faceRecognitionNet' => 'face_recognition'] as $network => $name) {
+                $path = 'face-api/model/' . $name . '_model';
+                $models[$network] = [$theme->assetUrl($path . '-weights_manifest.json'), $theme->assetUrl($path . '.bin')];
+            }
+            ?>
+            <div hidden data-face-models="<?= e(json_encode($models, JSON_THROW_ON_ERROR)) ?>"
+                data-library="<?= e($theme->assetUrl('face-api/dist/face-api.js')) ?>"
+                data-references="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'FaceReferences', 'tree' => $tree->name(), 'xref' => $record->xref()])) ?>"></div>
+            <p role="status" data-face-status></p>
         <?php endif ?>
         <h3>Na foto (<?= $people->count() ?>)</h3>
         <?php foreach ($people as $person) : ?>
-            <?php $portrait = $person->findHighlightedMediaFile(); ?>
-            <a class="fm-relative" href="<?= e($person->url()) ?>">
-                <?php if ($portrait?->isImage()) : ?>
-                    <img width="40" height="40" src="<?= e($portrait->imageUrl(80, 80, 'crop')) ?>" alt="">
+            <?php $portrait = Face::portraitUrl($person, 80); ?>
+            <div class="fm-photo-person">
+            <a class="fm-relative" data-face-person="<?= e($person->xref()) ?>" href="<?= e($person->url()) ?>">
+                <?php if ($portrait !== '') : ?>
+                    <img width="40" height="40" src="<?= e($portrait) ?>" alt="">
                 <?php endif ?>
                 <?= $person->fullName() ?>
+                <?php if ($person->isPendingAddition() && Face::preferred($person)?->media() === $record && Face::link($person, $file)?->attribute('_FM_PROFILE') === '1') : ?>
+                    <small>Foto de perfil pendente de aprovação</small>
+                <?php endif ?>
             </a>
             <?php if ($person->canEdit()) : ?>
-                <a href="<?= e(route(ReorderMedia::class, ['tree' => $tree->name(), 'xref' => $person->xref()])) ?>">Escolher retrato</a>
+                <details class="fm-person-options" name="fm-photo-options">
+                    <summary aria-label="<?= e('Opções de ' . strip_tags($person->fullName())) ?>">Opções</summary>
+                    <div>
+                <?php if ($record->canEdit()) : ?>
+                    <button type="button" data-mark="<?= e($person->xref()) ?>"><?= Face::mark($person, $file) ? 'Editar marcação' : 'Marcar rosto' ?></button>
+                <?php endif ?>
+                <a href="<?= e(route(ReorderMedia::class, ['tree' => $tree->name(), 'xref' => $person->xref()])) ?>">Escolher foto de perfil</a>
+                <?php $link = Face::link($person, $file); ?>
+                <?php if ($link?->canEdit() && !$link->isPendingDeletion()) : ?>
+                    <button type="button" class="fm-unlink-photo"
+                        data-wt-confirm="<?= e('Desvincular “' . strip_tags($person->fullName()) . '” desta foto? A foto e o cadastro da pessoa serão mantidos.') ?>"
+                        data-wt-post-url="<?= e(route(DeleteFact::class, ['tree' => $tree->name(), 'xref' => $person->xref(), 'fact_id' => $link->id()])) ?>"
+                        data-wt-reload-url="<?= e($record->url()) ?>">Desvincular da foto</button>
+                <?php endif ?>
+                    </div>
+                </details>
             <?php endif ?>
+            </div>
         <?php endforeach ?>
         <details><summary>Detalhes</summary>
             <p><?= e($file->filename()) ?> · <?= e($file->format()) ?></p>

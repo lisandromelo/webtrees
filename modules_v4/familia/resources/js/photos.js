@@ -12,8 +12,58 @@
     let request;
 
     function setup(photo) {
+        photo.addEventListener('click', event => {
+            const menu = photo.querySelector('.fm-person-options[open]');
+            if (menu && !event.target.closest('.fm-person-options summary')) menu.open = false;
+        });
+        const editor = photo.querySelector('.fm-caption');
+        if (editor) {
+            const edit = photo.querySelector('[data-edit-caption]');
+            const status = photo.querySelector('[data-caption-status]');
+            const field = editor.elements.caption;
+            const close = () => {
+                editor.hidden = true;
+                edit.hidden = false;
+                edit.focus();
+            };
+            edit.onclick = () => {
+                status.textContent = '';
+                edit.hidden = true;
+                editor.hidden = false;
+                field.value = field.defaultValue;
+                field.select();
+            };
+            editor.querySelector('[data-cancel-caption]').onclick = close;
+            editor.onsubmit = async event => {
+                event.preventDefault();
+                const submit = editor.querySelector('[type=submit]');
+                if (submit.disabled) return;
+                submit.disabled = true;
+                try {
+                    const response = await fetch(editor.action, { method: 'POST', body: new FormData(editor) });
+                    if (!response.ok) throw new Error();
+                    const data = await response.json();
+                    if (data.error) {
+                        status.textContent = data.error;
+                        return;
+                    }
+                    photo.querySelector('h2').textContent = data.caption;
+                    editor.elements.fact_id.value = data.fact_id;
+                    const faceForm = photo.querySelector('.fm-face-form');
+                    if (faceForm) faceForm.elements.fact_id.value = data.fact_id;
+                    field.defaultValue = data.caption;
+                    status.textContent = data.pending ? 'Enviado para aprovação.' : 'Legenda salva.';
+                    close();
+                } catch {
+                    status.textContent = 'Não foi possível salvar a legenda.';
+                } finally {
+                    submit.disabled = false;
+                }
+            };
+        }
         const stage = photo.querySelector('.fm-photo-stage');
         const image = stage.querySelector('img');
+        let drawFaces;
         let scale = 1;
         let x = 0;
         let y = 0;
@@ -31,13 +81,16 @@
             y = Math.max(-limitY, Math.min(limitY, y));
             image.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
             stage.querySelector('[data-zoom="0"]').textContent = Math.round(scale * 100) + '%';
+            drawFaces?.();
         }
+        drawFaces = window.familiaFaces(photo, () => update(1));
         stage.addEventListener('wheel', event => {
             event.preventDefault();
+            if (stage.classList.contains('fm-marking')) return;
             update(scale * Math.exp(-event.deltaY * 0.002));
         }, { passive: false });
         stage.addEventListener('pointerdown', event => {
-            if (event.target.closest('button') || pointers.size >= 2) return;
+            if (stage.classList.contains('fm-marking') || event.target.closest('button') || pointers.size >= 2) return;
             pointers.set(event.pointerId, event);
             drag = [event.clientX - x, event.clientY - y];
             stage.setPointerCapture(event.pointerId);
@@ -66,10 +119,43 @@
             button.onclick = () => update(Number(button.dataset.zoom) ? scale + Number(button.dataset.zoom) * .25 : 1);
         });
         stage.querySelector('[data-info]').onclick = () => photo.classList.toggle('fm-hide-info');
-        stage.querySelector('[data-full]').onclick = () => {
-            if (document.fullscreenElement) document.exitFullscreen();
-            else (viewer.open ? viewer : photo).requestFullscreen();
+        const full = stage.querySelector('[data-full]');
+        const target = viewer.open ? document.documentElement : photo;
+        const syncFull = () => {
+            const expanded = document.fullscreenElement === target || photo.classList.contains('fm-photo-expanded');
+            full.textContent = expanded ? 'Sair da tela cheia' : 'Tela cheia';
+            full.setAttribute('aria-pressed', String(expanded));
         };
+        const leaveFull = () => {
+            photo.classList.remove('fm-photo-expanded');
+            if (document.fullscreenElement === target) document.exitFullscreen().catch(syncFull);
+            syncFull();
+        };
+        if (viewer.open) {
+            document.onfullscreenchange = () => {
+                if (photo.isConnected) syncFull();
+            };
+        } else {
+            target.addEventListener('fullscreenchange', syncFull);
+        }
+        full.onclick = async () => {
+            if (document.fullscreenElement === target || photo.classList.contains('fm-photo-expanded')) {
+                leaveFull();
+                return;
+            }
+            try {
+                await target.requestFullscreen();
+            } catch {
+                photo.classList.add('fm-photo-expanded');
+            }
+            syncFull();
+        };
+        photo.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && photo.classList.contains('fm-photo-expanded')) {
+                event.preventDefault();
+                leaveFull();
+            }
+        });
     }
 
     async function open(position) {
@@ -115,6 +201,8 @@
         button.onclick = () => open(index + Number(button.dataset.step));
     });
     viewer.addEventListener('keydown', event => {
+        if (event.target.closest('form')) return;
+        if (document.fullscreenElement || content.querySelector('.fm-photo-expanded')) return;
         if (event.key === 'ArrowLeft') open(index - 1);
         if (event.key === 'ArrowRight') open(index + 1);
     });
@@ -131,6 +219,7 @@
         trigger.remove();
     });
     viewer.addEventListener('close', () => {
+        if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
         request?.abort();
         content.replaceChildren();
     });

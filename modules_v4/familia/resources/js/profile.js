@@ -88,7 +88,7 @@ window.familiaPanel = (app, wrap, viewport, initialId, chartUrl) => {
                 escapeHtml([person.birth || person.years, person.age, person.place].filter(Boolean).join(' · ')) + '</small></div></header><div class="fm-panel-tools">' +
                 link('Perfil', person.url) + (actions.edit ? button('Editar', 'edit') + button('Adicionar', 'add') : '') +
                 '<details><summary>Mais</summary>' + link('Ver árvore', chartUrl(id)) +
-                link('Adicionar foto', actions.OBJE) + '</details></div>' +
+                link('Adicionar foto', actions.OBJE) + (person.deleteButton || '') + '</details></div>' +
                 section('Fotos (' + person.photos.length + ')', photos ? '<div class="fm-photos" data-gallery>' + photos + '</div>' : '', link('+ Adicionar', actions.OBJE), true) +
                 section('Biografia', notes, link('+ Adicionar', actions.NOTE)) +
                 section('Família imediata', family, add, true) + section('Fatos', facts, link('+ Adicionar', actions.EVEN));

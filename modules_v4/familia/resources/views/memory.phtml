@@ -1,0 +1,25 @@
+<?php
+
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\LinkedRecordService;
+
+?>
+            <div data-memory="<?= e($featured->xref()) ?>">
+            <div data-gallery class="fm-memory-frame">
+                <a data-photo href="<?= e($featured->url()) ?>">
+                    <img class="fm-memory" src="<?= e($featured->firstImageFile()->imageUrl(1200, 850, 'contain')) ?>" alt="<?= e(strip_tags($featured->fullName())) ?>">
+                </a>
+                <?php if ($media->count() > 1) : ?>
+                    <button type="button" data-refresh-memory="<?= e(route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, ['module' => '_familia_', 'action' => 'Memory', 'tree' => $tree->name()])) ?>" aria-label="Mostrar outra foto aleatória" title="Mostrar outra foto aleatória">↻</button>
+                <?php endif ?>
+            </div>
+            <div data-memory-info aria-live="polite">
+            <h3><?= $featured->fullName() ?></h3>
+            <?php foreach ($featured->facts(['DATE', 'PLAC']) as $fact) : ?>
+                <span><?= e($fact->value()) ?></span>
+            <?php endforeach ?>
+            <?php foreach (Registry::container()->get(LinkedRecordService::class)->linkedIndividuals($featured) as $member) : ?>
+                <a href="<?= e($member->url()) ?>"><?= $member->fullName() ?></a>
+            <?php endforeach ?>
+            </div>
+            </div>

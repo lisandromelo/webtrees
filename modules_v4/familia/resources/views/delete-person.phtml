@@ -1,0 +1,11 @@
+<?php
+
+use Fisharebest\Webtrees\Http\Controllers\DeleteRecord;
+
+?>
+<?php if ($record->canEdit() && !$record->isPendingDeletion()) : ?>
+    <button type="button" class="fm-delete-person"
+        data-wt-confirm="<?= e('Excluir “' . strip_tags($record->fullName()) . '” da árvore? Os vínculos familiares e os demais vínculos desta pessoa serão removidos.') ?>"
+        data-wt-post-url="<?= e(route(DeleteRecord::class, ['tree' => $tree->name(), 'xref' => $record->xref()])) ?>"
+        data-wt-reload-url="<?= e($theme->peopleUrl($tree)) ?>">Excluir pessoa</button>
+<?php endif ?>

@@ -54,7 +54,7 @@
         wrap.style.setProperty('--tree-height', Math.max(320, available - reserved - 8) + 'px');
     };
     const resize = new ResizeObserver(sizeTree);
-    resize.observe(app.querySelector('.tree-controls'));
+    resize.observe(wrap.querySelector('.tree-toolbar'));
     window.addEventListener('resize', sizeTree);
     sizeTree();
 
@@ -615,6 +615,11 @@
         if (referenceName) {
             referenceName.textContent = root.name;
         }
+        const mine = document.getElementById('fm-my-tree');
+        if (mine) mine.hidden = mine.dataset.id === root.id;
+        const direction = app.querySelector('button[data-mode="' + state.mode + '"]');
+        const generations = document.getElementById('fm-generations');
+        document.getElementById('fm-options-label').textContent = direction.textContent.trim() + ' · ' + generations.selectedOptions[0].textContent;
         shown.delete(undefined);
         wrap.querySelector('.fm-tree-count').textContent = shown.size + ' de ' + app.dataset.total + ' pessoas';
         if (legend) {
@@ -869,6 +874,12 @@
         }
     });
     document.addEventListener('keydown', (event) => {
+        const options = app.querySelector('.fm-options');
+        if (event.key === 'Escape' && options.open) {
+            options.open = false;
+            options.querySelector('summary').focus();
+            return;
+        }
         if (event.key === 'Escape' && !panel.hidden && !choice.open) {
             closeProfile();
         } else if (event.key === 'Escape' && state.expanded && !choice.open) {

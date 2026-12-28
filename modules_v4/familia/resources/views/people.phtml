@@ -38,7 +38,6 @@ foreach ($people as $person) {
     $name = $person->getAllNames()[$person->getPrimaryName()];
     $birth = $person->getBirthDate();
     $death = $person->getDeathDate();
-    $photo = $person->findHighlightedMediaFile();
     $rows[] = [
         'id' => $person->xref(),
         'name' => html_entity_decode(strip_tags($person->fullName())),
@@ -52,7 +51,7 @@ foreach ($people as $person) {
         'deathDate' => $death->isOK() ? $death->minimumJulianDay() : null,
         'birthPlace' => $person->getBirthPlace()->gedcomName(),
         'deathPlace' => $person->getDeathPlace()->gedcomName(),
-        'photo' => $photo?->isImage() ? $photo->imageUrl(88, 88, 'crop') : '',
+        'photo' => \FamiliaTheme\Face::portraitUrl($person),
         'url' => $person->url(),
         'tree' => $theme->treeChartUrl($person, 'both'),
     ];

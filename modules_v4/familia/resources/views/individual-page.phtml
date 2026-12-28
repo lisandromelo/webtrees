@@ -25,7 +25,12 @@ $reference = $theme->personalProfile($tree);
 <?= view('individual-page-pending', ['record' => $record]) ?>
 <article class="fm-profile">
     <div class="row">
-        <?= view('individual-page-images', compact('record', 'tree', 'individual_media', 'can_upload_media')) ?>
+        <?php $portrait = \FamiliaTheme\Face::portraitUrl($record, 240); ?>
+        <?php if ($portrait !== '') : ?>
+            <div class="col-sm-3"><img class="img-fluid rounded" src="<?= e($portrait) ?>" alt="Foto de perfil"></div>
+        <?php else : ?>
+            <?= view('individual-page-images', compact('record', 'tree', 'individual_media', 'can_upload_media')) ?>
+        <?php endif ?>
         <div class="col">
             <h1><?= $record->fullName() ?></h1>
             <p><?= $record->lifespan() ?></p>
@@ -53,13 +58,14 @@ $reference = $theme->personalProfile($tree);
                         <a href="<?= e(route(AddNewFact::class, $params + ['fact' => $tag])) ?>">Adicionar <?= strtolower($label) ?></a>
                     <?php endif ?>
                 <?php endforeach ?>
+                <?= view('familia::delete-person', compact('record', 'tree', 'theme')) ?>
             </div>
         </details>
     <?php endif ?>
     <?php if ($individual_media->isNotEmpty()) : ?>
         <h2 class="mt-4">Fotos</h2>
         <div class="fm-photos" data-gallery>
-            <?php foreach ($individual_media as $file) : ?>
+            <?php foreach ($individual_media->unique(static fn ($file) => $file->media()->xref()) as $file) : ?>
                 <a data-photo href="<?= e($file->media()->url()) ?>"><img loading="lazy" src="<?= e($file->imageUrl(160, 160, 'crop')) ?>" alt="<?= e($file->title()) ?>"></a>
             <?php endforeach ?>
         </div>

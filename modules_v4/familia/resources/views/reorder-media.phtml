@@ -1,0 +1,36 @@
+<?php
+
+use Fisharebest\Webtrees\Media;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+if (!$theme->simpleView()) {
+    echo view('::edit/reorder-media', compact('individual', 'title'));
+    return;
+}
+$photos = [];
+foreach ($individual->facts(['OBJE'], false, null, true) as $fact) {
+    $media = $fact->target();
+    if ($media instanceof Media && $media->canShow() && $media->firstImageFile() !== null) {
+        $photos[$media->xref()] = $media->firstImageFile();
+    }
+}
+?>
+<section class="fm-reorder">
+    <h1>Foto de perfil de <?= $individual->fullName() ?></h1>
+    <?php if ($photos === []) : ?>
+        <p>Esta pessoa ainda não tem fotos vinculadas.</p>
+    <?php else : ?>
+        <p>Escolha uma foto e clique no rosto da pessoa para definir a foto de perfil.</p>
+        <div class="fm-profile-gallery">
+            <?php foreach ($photos as $file) : ?>
+                <?php $url = $file->media()->url(); ?>
+                <a href="<?= e($url . (str_contains($url, '?') ? '&' : '?') . 'profile_person=' . rawurlencode($individual->xref())) ?>">
+                    <img loading="lazy" src="<?= e($file->imageUrl(480, 360, 'contain')) ?>" alt="<?= e($file->title()) ?>">
+                    <span><?= e($file->title() ?: $file->filename()) ?></span>
+                </a>
+            <?php endforeach ?>
+        </div>
+    <?php endif ?>
+</section>

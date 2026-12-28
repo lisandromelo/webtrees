@@ -108,7 +108,7 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
         <?php endif ?>
 
         <div class="fm-layout">
-            <header class="fm-header d-print-none">
+            <header class="fm-header d-print-none<?= $simple ? ' fm-compact-header' : '' ?>">
                 <a class="fm-mobile-brand" href="<?= e($home) ?>">
                     <span><?= $tree !== null ? e($tree->title()) : e(Webtrees::NAME) ?></span>
                 </a>
@@ -122,10 +122,18 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                     </form>
                 <?php endif ?>
 
+                <?php if ($simple) : ?>
+                    <nav class="fm-simple-nav d-print-none">
+                        <?php foreach (['Início' => $home, 'Árvore' => $chart, 'Pessoas' => $people, 'Memórias' => $theme->memoriesUrl($tree)] as $label => $url) : ?>
+                            <a href="<?= e($url) ?>"><?= $label ?></a>
+                        <?php endforeach ?>
+                    </nav>
+                <?php endif ?>
                 <div class="fm-top-actions">
                     <?php if ($tree !== null) : ?>
                         <a class="fm-text-button" href="<?= e((string) $switch) ?>"><?= $simple ? 'Visão profissional' : 'Visão simplificada' ?></a>
                     <?php endif ?>
+                    <?php if ($simple) : ?><details class="fm-account"><summary>Conta</summary><div><?php endif ?>
                     <?php foreach ($theme->userMenu($tree) as $menu) : ?>
                         <?php if ($menu->getSubmenus() !== []) : ?>
                             <div class="dropdown">
@@ -150,15 +158,9 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                             ><?= $menu->getLabel() ?></a>
                         <?php endif ?>
                     <?php endforeach ?>
+                    <?php if ($simple) : ?></div></details><?php endif ?>
                 </div>
             </header>
-            <?php if ($simple) : ?>
-                <nav class="fm-simple-nav d-print-none">
-                    <?php foreach (['Início' => $home, 'Árvore' => $chart, 'Pessoas' => $people, 'Memórias' => $theme->memoriesUrl($tree)] as $label => $url) : ?>
-                        <a href="<?= e($url) ?>"><?= $label ?></a>
-                    <?php endforeach ?>
-                </nav>
-            <?php endif ?>
 
             <main id="content" class="fm-main<?= $simple ? ' fm-simple' : '' ?>">
                 <div class="flash-messages">
@@ -220,6 +222,8 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
         <script src="<?= e(asset('js/webtrees.min.js')) ?>"></script>
         <?php if ($script !== '') : ?>
             <?php if ($simple) : ?>
+                <script src="<?= e($theme->assetUrl('js/face-detector.js')) ?>"></script>
+                <script src="<?= e($theme->assetUrl('js/faces.js')) ?>"></script>
                 <script src="<?= e($theme->assetUrl('js/photos.js')) ?>"></script>
             <?php endif ?>
             <script src="<?= e($theme->assetUrl('js/profile.js')) ?>"></script>
