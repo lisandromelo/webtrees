@@ -78,6 +78,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         View::registerCustomView('::individual-page', 'familia::individual-page');
         View::registerCustomView('::media-page', 'familia::media-page');
         View::registerCustomView('::edit/reorder-media', 'familia::reorder-media');
+        View::registerCustomView('::edit/new-individual', 'familia::new-individual');
         View::registerCustomView('::modules/media-list/page', 'familia::gallery');
         View::registerCustomView('::modules/hourglass-chart/page', 'familia::hourglass-page');
     }

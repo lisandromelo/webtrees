@@ -16,6 +16,7 @@ use Illuminate\Support\Collection;
  * @var list<array<string,mixed>>      $links
  * @var string                         $create_url
  * @var string                         $revoke_url
+ * @var string                         $delete_url
  */
 
 $search_urls = [];
@@ -206,7 +207,11 @@ foreach ($links as $link) {
                                         <button class="btn btn-outline-danger btn-sm" type="submit">Revogar</button>
                                     </form>
                                 <?php else : ?>
-                                    <span class="text-muted">—</span>
+                                    <form method="post" action="<?= e($delete_url) ?>" onsubmit="return confirm('Excluir definitivamente este link do histórico?');">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= (int) $link['id'] ?>">
+                                        <button class="btn btn-outline-danger btn-sm" type="submit">Excluir</button>
+                                    </form>
                                 <?php endif ?>
                             </td>
                         </tr>

@@ -22,6 +22,8 @@ namespace Fisharebest\Webtrees\Http\Controllers;
 use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Contracts\UserInterface;
 use Fisharebest\Webtrees\Http\ViewResponseTrait;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\TreeService;
 use Fisharebest\Webtrees\Site;
 use Fisharebest\Webtrees\Tree;
@@ -47,12 +49,11 @@ final class HomePage
         $tree    = $this->tree_service->all()->get($default) ?? $this->tree_service->all()->first();
         if ($tree instanceof Tree) {
             if ($tree->imported()) {
-                // Logged in?  Go to the user's page.
-                if ($this->user instanceof User) {
+                $theme = Registry::container()->get(ModuleThemeInterface::class);
+                if ($this->user instanceof User && !(method_exists($theme, 'simpleView') && $theme->simpleView())) {
                     return redirect(route(UserPage::class, ['tree' => $tree->name()]));
                 }
 
-                // Not logged in?  Go to the tree's page.
                 return redirect(route(TreePage::class, ['tree' => $tree->name()]));
             }
 

@@ -25,10 +25,15 @@ use Fisharebest\Webtrees\Http\ViewResponseTrait;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Module\ModuleBlockInterface;
 use Fisharebest\Webtrees\Services\HomePageService;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Expression;
 use Fisharebest\Webtrees\Tree;
 use Psr\Http\Message\ResponseInterface;
+
+use function redirect;
+use function route;
 
 final class UserPage
 {
@@ -42,6 +47,11 @@ final class UserPage
 
     public function get(Tree $tree): ResponseInterface
     {
+        $theme = Registry::container()->get(ModuleThemeInterface::class);
+        if (method_exists($theme, 'simpleView') && $theme->simpleView()) {
+            return redirect(route(TreePage::class, ['tree' => $tree->name()]));
+        }
+
         $has_blocks = DB::table('block')
             ->where('user_id', '=', $this->user->id())
             ->exists();

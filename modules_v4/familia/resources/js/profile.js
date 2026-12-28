@@ -37,6 +37,58 @@ window.familiaPanel = (app, wrap, viewport, initialId, chartUrl) => {
         else closeProfile();
     });
 
+    let editRequest;
+    choice.addEventListener('close', () => editRequest?.abort());
+    const quickEdit = async (url, label, links) => {
+        editRequest?.abort();
+        editRequest = new AbortController();
+        const { signal } = editRequest;
+        links.textContent = 'Carregando…';
+        try {
+            const response = await fetch(url, { signal, cache: 'no-store' });
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const source = page.querySelector('form.wt-page-content');
+            if (!response.ok || !source || signal.aborted) throw new Error();
+            const form = document.importNode(source, true);
+            const tag = form.querySelector('input[name="tags[]"]')?.value;
+            if (!['NAME', 'BIRT', 'DEAT'].includes(tag)) throw new Error();
+            const fields = tag === 'NAME' ? ['GIVN', 'SURN'] : ['DATE', 'PLAC'];
+            const inputs = fields.map(key => form.querySelector('input[id$="-INDI-' + tag + '-' + key + '"]'));
+            if (inputs.some(input => !input)) throw new Error();
+            form.className = 'fm-quick-edit';
+            form.elements.url.value = location.href;
+            for (const input of inputs) {
+                input.closest('.row').classList.add('fm-quick-field');
+            }
+            const save = form.querySelector('button[type="submit"]');
+            save.closest('.row').remove();
+            save.textContent = 'Salvar';
+            form.append(save);
+            const heading = document.createElement('strong');
+            heading.textContent = label;
+            form.prepend(heading);
+            form.addEventListener('submit', event => {
+                if (!inputs.some(input => input.value.trim())) {
+                    event.preventDefault();
+                    inputs[0].setCustomValidity('Preencha pelo menos um campo.');
+                    inputs[0].reportValidity();
+                    return;
+                }
+                if (tag === 'NAME') {
+                    const part = key => form.querySelector('input[id$="-INDI-NAME-' + key + '"]')?.value || '';
+                    form.querySelector('input[id$="-INDI-NAME"]').value = window.webtrees.buildNameFromParts(
+                        part('NPFX'), part('GIVN'), part('SPFX'), part('SURN'), part('NSFX'), 'U');
+                }
+                save.disabled = true;
+            });
+            for (const input of inputs) input.addEventListener('input', () => inputs[0].setCustomValidity(''));
+            links.replaceChildren(form);
+            inputs[0].focus();
+        } catch {
+            if (!signal.aborted) links.textContent = 'Não foi possível abrir a edição. Feche e tente novamente.';
+        }
+    };
+
     const showActions = (person, action) => {
         const links = choice.querySelector('[data-actions]');
         links.replaceChildren();
@@ -44,6 +96,12 @@ window.familiaPanel = (app, wrap, viewport, initialId, chartUrl) => {
             const link = document.createElement('a');
             link.textContent = label;
             link.href = url;
+            if (action === 'edit') {
+                link.onclick = event => {
+                    event.preventDefault();
+                    quickEdit(url, label, links);
+                };
+            }
             links.append(link);
         }
         choice.querySelector('h2').textContent = person.name;

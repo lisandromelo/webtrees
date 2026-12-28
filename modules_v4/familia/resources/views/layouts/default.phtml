@@ -131,7 +131,15 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                 <?php endif ?>
                 <div class="fm-top-actions">
                     <?php if ($tree !== null && \Fisharebest\Webtrees\VisitorBranch::active($tree) === null) : ?>
-                        <a class="fm-text-button" href="<?= e((string) $switch) ?>"><?= $simple ? 'Visão profissional' : 'Visão simplificada' ?></a>
+                        <div class="fm-view-switch" role="group" aria-label="Visão do site">
+                            <?php foreach (['simple' => 'Simplificada', 'professional' => 'Profissional'] as $mode => $label) : ?>
+                                <?php if (($mode === 'simple') === $simple) : ?>
+                                    <span aria-current="true"><?= e($label) ?></span>
+                                <?php else : ?>
+                                    <a href="<?= e((string) $switch) ?>" aria-label="<?= e('Alternar para a visão ' . $label) ?>"><?= e($label) ?></a>
+                                <?php endif ?>
+                            <?php endforeach ?>
+                        </div>
                     <?php endif ?>
                     <?php if ($simple) : ?><details class="fm-account"><summary>Conta</summary><div><?php endif ?>
                     <?php foreach ($theme->userMenu($tree) as $menu) : ?>

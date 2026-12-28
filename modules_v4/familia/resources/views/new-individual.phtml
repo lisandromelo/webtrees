@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
+use Fisharebest\Webtrees\Registry;
+
+$theme = Registry::container()->get(ModuleThemeInterface::class);
+$form = view('::edit/new-individual', compact('facts', 'gedcom_edit_service', 'post_url', 'title', 'tree', 'url'));
+if (!$theme->simpleView()) {
+    echo $form;
+    return;
+}
+?>
+<section class="fm-new-person">
+    <?= $form ?>
+</section>

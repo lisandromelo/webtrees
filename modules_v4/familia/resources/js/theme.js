@@ -1,6 +1,42 @@
 'use strict';
 
 (function () {
+    const personForm = document.querySelector('.fm-new-person form');
+    if (personForm) {
+        const cards = [...personForm.querySelectorAll(':scope > .card')];
+        const name = personForm.querySelector('input[id$="-INDI-NAME"]');
+        const given = personForm.querySelector('input[id$="-INDI-NAME-GIVN"]');
+        const surname = personForm.querySelector('input[id$="-INDI-NAME-SURN"]');
+        if (name && given && surname) {
+            const fields = [given, surname, ...personForm.querySelectorAll('[id$="-INDI-BIRT-DATE"], [id$="-INDI-BIRT-PLAC"]')];
+            const sex = cards.find(card => card.querySelector('input[value="SEX"][name$="tags[]"]'));
+            sex?.classList.add('fm-basic');
+            sex?.querySelector('.row')?.classList.add('fm-basic');
+            for (const field of fields) {
+                field.closest('.row')?.classList.add('fm-basic');
+                field.closest('.card')?.classList.add('fm-basic');
+            }
+            const details = document.createElement('button');
+            details.type = 'button';
+            details.className = 'fm-person-details';
+            details.textContent = 'Mais detalhes';
+            details.setAttribute('aria-expanded', 'false');
+            const expand = open => {
+                personForm.classList.toggle('fm-compact-person', !open);
+                details.setAttribute('aria-expanded', String(open));
+                details.textContent = open ? 'Menos detalhes' : 'Mais detalhes';
+            };
+            details.onclick = () => expand(personForm.classList.contains('fm-compact-person'));
+            cards.at(-1).after(details);
+            expand(false);
+            personForm.addEventListener('invalid', () => expand(true), true);
+            personForm.addEventListener('submit', () => {
+                if (!personForm.classList.contains('fm-compact-person')) return;
+                const part = tag => personForm.querySelector('input[id$="-INDI-NAME-' + tag + '"]')?.value || '';
+                name.value = window.webtrees.buildNameFromParts(part('NPFX'), given.value, part('SPFX'), surname.value, part('NSFX'), 'U');
+            });
+        }
+    }
     const memory = document.querySelector('[data-memory]');
     const refresh = memory?.querySelector('[data-refresh-memory]');
     if (refresh) refresh.onclick = async () => {

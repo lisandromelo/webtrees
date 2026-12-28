@@ -136,6 +136,7 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
             'create_url' => $this->actionUrl('Create', $tree),
             'unions_url' => $this->actionUrl('Unions', $tree),
             'revoke_url' => $this->actionUrl('Revoke', $tree),
+            'delete_url' => $this->actionUrl('Delete', $tree),
         ]);
     }
 
@@ -222,6 +223,22 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
         DB::table(self::TABLE)->where('id','=',$id)->whereNull('revoked_at')->update(['revoked_at'=>date('Y-m-d H:i:s')]);
         $tree = Validator::attributes($request)->treeOptional();
         return redirect($this->adminUrl($tree));
+    }
+
+    public function postDeleteAction(ServerRequestInterface $request): ResponseInterface
+    {
+        if (!Auth::isAdmin(Validator::attributes($request)->user())) {
+            throw new HttpForbiddenException();
+        }
+
+        $id = Validator::parsedBody($request)->integer('id');
+        DB::table(self::TABLE)
+            ->where('id', $id)
+            ->where(static fn ($query) => $query->whereNotNull('revoked_at')
+                ->orWhere('expires_at', '<', date('Y-m-d H:i:s')))
+            ->delete();
+
+        return redirect($this->adminUrl(Validator::attributes($request)->treeOptional()));
     }
 
     public function getVisitorAction(ServerRequestInterface $request): ResponseInterface
