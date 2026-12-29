@@ -8,6 +8,8 @@
     document.body.append(viewer);
     const content = viewer.querySelector('.fm-photo-content');
     let links = [];
+    let albumUrl;
+    let batch = false;
     let index = 0;
     let request;
 
@@ -166,6 +168,9 @@
         const signal = request.signal;
         content.textContent = 'Carregando foto…';
         if (!viewer.open) viewer.showModal();
+        viewer.querySelector('[data-step="1"]').textContent = batch ? 'Próxima foto' : 'Próxima';
+        viewer.querySelector('[data-step="-1"]').textContent = batch ? 'Anterior · ' + (index + 1) + ' de ' + links.length : 'Anterior';
+        viewer.querySelector('[data-close]').textContent = batch ? 'Voltar ao lote' : 'Fechar ×';
         viewer.querySelectorAll('[data-step]').forEach(button => {
             button.disabled = !links[index + Number(button.dataset.step)];
         });
@@ -175,8 +180,12 @@
             if (signal.aborted) return;
             const photo = page.querySelector('.fm-photo-view');
             if (!photo) throw new Error('photo');
+            const remove = photo.querySelector('.fm-delete-photo');
+            if (remove && albumUrl) remove.dataset.wtReloadUrl = albumUrl;
             content.replaceChildren(photo);
+            if (batch) photo.dataset.batch = '1';
             setup(photo);
+            if (batch) photo.querySelector('[data-detect]')?.click();
         } catch (error) {
             if (!signal.aborted) {
                 content.textContent = 'Foto indisponível. ';
@@ -191,6 +200,13 @@
         const link = event.target.closest('[data-gallery] a');
         if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         const group = link.closest('[data-gallery]');
+        batch = group.hasAttribute('data-batch');
+        albumUrl = batch ? location.href : group.dataset.albumUrl;
+        if (group.dataset.albumPerson) {
+            const page = new URL(location.href);
+            page.searchParams.set('fm_album', group.dataset.albumPerson);
+            albumUrl = page.href;
+        }
         links = [...group.querySelectorAll('a[data-photo], a:has(img)')];
         if (!links.includes(link)) return;
         event.preventDefault();

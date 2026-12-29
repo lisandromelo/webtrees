@@ -257,6 +257,7 @@ class RelationshipsChartModule extends AbstractModule implements ModuleChartInte
         }
 
         $num_paths = 0;
+        $theme = Registry::container()->get(ModuleThemeInterface::class);
         foreach ($paths as $path) {
             $nodes = Collection::make($path)
                 ->map(static function (string $xref, int $key) use ($tree): GedcomRecord {
@@ -268,6 +269,12 @@ class RelationshipsChartModule extends AbstractModule implements ModuleChartInte
                 });
 
             $relationship = $this->relationship_service->nameFromPath($nodes->all(), I18N::language());
+
+            if (method_exists($theme, 'relationshipPath') && $theme->simpleView()) {
+                echo $theme->relationshipPath($nodes->all(), $relationship, $this->relationship_service);
+                $num_paths++;
+                continue;
+            }
 
             echo '<h3>', I18N::translate('Relationship: %s', $relationship), '</h3>';
 

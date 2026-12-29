@@ -1,0 +1,30 @@
+<?php
+
+use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
+
+?>
+<section class="fm-batch">
+    <h1>Importar fotos em lote</h1>
+    <form method="post" enctype="multipart/form-data" action="<?= e(route(ModuleAction::class, [
+        'module' => $theme->name(), 'action' => 'PhotoBatch', 'tree' => $tree->name(),
+    ])) ?>">
+        <?= csrf_field() ?>
+        <label for="fm-batch-files">Escolha até 50 fotos por envio</label>
+        <input type="file" id="fm-batch-files" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif" multiple required>
+        <button type="submit" class="btn btn-primary">Importar fotos</button>
+        <p role="status" data-progress></p>
+        <ul data-errors></ul>
+    </form>
+    <h2>Marcar pessoas</h2>
+    <p>Abra uma foto para revisar os rostos. Confirme cada sugestão ou escolha outra pessoa. As fotos ficam disponíveis nesta sessão.</p>
+    <button type="button" class="btn btn-primary" data-review <?= $photos === [] ? 'hidden' : '' ?>>Iniciar revisão</button>
+    <div class="fm-gallery" data-gallery data-batch>
+        <?php foreach ($photos as $photo) : ?>
+            <a data-photo href="<?= e($photo['url']) ?>">
+                <img loading="lazy" src="<?= e($photo['src']) ?>" alt="">
+                <span><?= e($photo['title']) ?></span>
+            </a>
+        <?php endforeach ?>
+    </div>
+</section>
+<script src="<?= e($theme->assetUrl('js/photo-batch.js')) ?>" defer></script>

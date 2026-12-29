@@ -1,8 +1,6 @@
 <?php
 
 use Fisharebest\Webtrees\Auth;
-use Fisharebest\Webtrees\Http\Controllers\SearchQuickAction;
-use Fisharebest\Webtrees\Http\Controllers\AddUnlinked;
 use Fisharebest\Webtrees\DB;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\CalendarService;
@@ -40,22 +38,15 @@ $counts = [
 ?>
 <section class="fm-home-top">
     <h1><?= e($tree->title()) ?></h1>
-    <?php if ($scope !== null) : ?>
-        <form method="get" action="<?= e(strtok($theme->peopleUrl($tree), '?')) ?>">
-            <?php parse_str((string) parse_url($theme->peopleUrl($tree), PHP_URL_QUERY), $params); ?>
-            <?php if (isset($params['route'])) : ?>
-                <input type="hidden" name="route" value="<?= e($params['route']) ?>">
-            <?php endif ?>
-            <input class="form-control" type="search" name="query" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
-            <button class="fm-btn">Buscar</button>
-        </form>
-    <?php else : ?>
-    <form method="post" action="<?= e(route(SearchQuickAction::class, ['tree' => $tree->name()])) ?>">
-        <?= csrf_field() ?>
-        <input class="form-control" type="search" name="query" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
+    <form method="get" action="<?= e(strtok($theme->peopleUrl($tree), '?')) ?>">
+        <?php parse_str((string) parse_url($theme->peopleUrl($tree), PHP_URL_QUERY), $params); ?>
+        <?php if (isset($params['route'])) : ?>
+            <input type="hidden" name="route" value="<?= e($params['route']) ?>">
+        <?php endif ?>
+        <input class="form-control" type="search" name="query" list="fm-suggestions" autocomplete="off" placeholder="Nome ou sobrenome" aria-label="Nome ou sobrenome" required>
+        <datalist id="fm-suggestions"></datalist>
         <button class="fm-btn">Buscar</button>
     </form>
-    <?php endif ?>
 </section>
 <div class="fm-actions">
     <a href="<?= e($personal ? $theme->treeChartUrl($person, 'both') : $theme->treeUrl($tree)) ?>"><?= $personal ? 'Minha árvore' : 'Explorar a árvore' ?></a>
@@ -63,9 +54,6 @@ $counts = [
         <a href="<?= e($personal ? $person->url() : $theme->peopleUrl($tree)) ?>"><?= $personal ? 'Meu perfil' : 'Escolher meu perfil' ?></a>
     <?php endif ?>
     <?php if ($scope === null) : ?><a href="<?= e($theme->relationshipUrl($person)) ?>">Ver parentesco</a><?php endif ?>
-    <?php if (Auth::isManager($tree)) : ?>
-        <a href="<?= e(route(AddUnlinked::class, ['tree' => $tree->name(), 'url' => $theme->peopleUrl($tree)])) ?>">Adicionar pessoa</a>
-    <?php endif ?>
 </div>
 <div class="fm-home-grid">
     <section>

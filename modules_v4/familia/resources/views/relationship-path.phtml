@@ -1,0 +1,41 @@
+<?php
+
+use FamiliaTheme\Face;
+use Fisharebest\Webtrees\I18N;
+use Fisharebest\Webtrees\Individual;
+
+?>
+<section class="fm-relationship-path">
+    <h3>Parentesco: <?= e(strip_tags($relationship)) ?></h3>
+    <ol>
+        <?php foreach ($nodes as $index => $person) : ?>
+            <?php if (!$person instanceof Individual) continue; ?>
+            <?php $visible = $person->canShowName(); ?>
+            <li>
+                <?php if ($index > 0) : ?>
+                    <span class="fm-relationship-step"><?= e(strip_tags($service->nameFromPath(
+                        [$nodes[$index - 2], $nodes[$index - 1], $person], I18N::language()
+                    ))) ?></span>
+                <?php endif ?>
+                <div class="tree-node" data-sex="<?= e($person->sex()->value) ?>">
+                    <?php if ($visible) : ?>
+                        <a class="fm-card-link" href="<?= e($theme->treeChartUrl($person, 'both')) ?>" aria-label="<?= e('Ver árvore de ' . strip_tags($person->fullName())) ?>">
+                            <?php $photo = Face::portraitUrl($person, 86); ?>
+                            <span class="avatar">
+                                <?php if ($photo !== '') : ?>
+                                    <img src="<?= e($photo) ?>" alt="">
+                                <?php else : ?>
+                                    <?= e(mb_substr(strip_tags($person->fullName()), 0, 1)) ?>
+                                <?php endif ?>
+                            </span>
+                            <strong><?= $person->fullName() ?></strong>
+                            <small><?= e(strip_tags($person->lifespan())) ?></small>
+                        </a>
+                    <?php else : ?>
+                        <?= I18N::translate('Private') ?>
+                    <?php endif ?>
+                </div>
+            </li>
+        <?php endforeach ?>
+    </ol>
+</section>

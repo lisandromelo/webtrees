@@ -30,7 +30,7 @@ $reference = $theme->personalProfile($tree);
         <?php if ($portrait !== '') : ?>
             <div class="col-sm-3"><img class="img-fluid rounded" src="<?= e($portrait) ?>" alt="Foto de perfil"></div>
         <?php else : ?>
-            <?= view('individual-page-images', compact('record', 'tree', 'individual_media', 'can_upload_media')) ?>
+            <?= view('individual-page-images', compact('record', 'tree', 'individual_media') + ['can_upload_media' => false]) ?>
         <?php endif ?>
         <div class="col">
             <h1><?= $record->fullName() ?></h1>
@@ -42,7 +42,9 @@ $reference = $theme->personalProfile($tree);
                     <a href="<?= e($record->url() . (str_contains($record->url(), '?') ? '&' : '?') . 'familia_me=1') ?>">Este é meu perfil</a>
                 <?php endif ?>
                 <?php if ($record->canEdit() && $can_upload_media) : ?>
-                    <a href="<?= e(route(AddNewFact::class, $params + ['fact' => 'OBJE'])) ?>">Adicionar foto</a>
+                    <a href="<?= e(route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, [
+                        'module' => $theme->name(), 'action' => 'Photo', 'tree' => $tree->name(), 'xref' => $record->xref(),
+                    ])) ?>">Adicionar foto</a>
                 <?php endif ?>
             </div>
         </div>
@@ -64,8 +66,8 @@ $reference = $theme->personalProfile($tree);
         </details>
     <?php endif ?>
     <?php if ($individual_media->isNotEmpty()) : ?>
-        <h2 class="mt-4">Fotos</h2>
-        <div class="fm-photos" data-gallery>
+        <h2 class="mt-4" id="fm-album">Fotos</h2>
+        <div class="fm-photos" data-gallery data-album-url="<?= e($record->url()) ?>#fm-album">
             <?php foreach ($individual_media->unique(static fn ($file) => $file->media()->xref()) as $file) : ?>
                 <a data-photo href="<?= e($file->media()->url()) ?>"><img loading="lazy" src="<?= e($file->imageUrl(160, 160, 'crop')) ?>" alt="<?= e($file->title()) ?>"></a>
             <?php endforeach ?>

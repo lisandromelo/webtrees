@@ -9,6 +9,13 @@ if (!Registry::container()->get(ModuleThemeInterface::class)->simpleView()) {
 }
 ?>
 <h1>Memórias</h1>
+<?php if (\Fisharebest\Webtrees\Auth::canUploadMedia($tree, \Fisharebest\Webtrees\Auth::user())) : ?>
+    <div class="fm-actions mb-3">
+        <a href="<?= e(route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, [
+            'module' => '_familia_', 'action' => 'PhotoBatch', 'tree' => $tree->name(),
+        ])) ?>">Importar fotos em lote</a>
+    </div>
+<?php endif ?>
 <form method="post" class="fm-actions mb-3">
     <?= csrf_field() ?>
     <input type="hidden" name="page" value="1">

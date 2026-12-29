@@ -8,6 +8,8 @@ use Fisharebest\Webtrees\VisitorBranch;
 use Fisharebest\Webtrees\Family;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\LinkedRecordService;
 
 final class TreeGraph
 {
@@ -326,7 +328,7 @@ final class TreeGraph
                 $profile['notes'][] = $fact->value();
             }
         }
-        $timeline = $person->facts(['BIRT', 'BAPM', 'CHR', 'EDUC', 'OCCU', 'RESI', 'EMIG', 'IMMI', 'DEAT', 'BURI']);
+        $timeline = $person->facts(['EVEN', 'BIRT', 'BAPM', 'CHR', 'EDUC', 'OCCU', 'RESI', 'EMIG', 'IMMI', 'DEAT', 'BURI']);
         foreach ($person->spouseFamilies() as $family) {
             if ($scope !== null && !isset($scope->families[$family->xref()])) continue;
             $timeline = $timeline->merge($family->facts(['MARR', 'DIV', 'ENGA', '_NMR']));
@@ -336,6 +338,19 @@ final class TreeGraph
                 }
             }
         }
+        // Keep the original fact ID and TYPE so both panels edit the same event.
+        $links = Registry::container()->get(LinkedRecordService::class);
+        $pattern = '/\n2 _?ASSO @' . preg_quote($person->xref(), '/') . '@(?=\n|$)/';
+        foreach (['ASSO', '_ASSO'] as $tag) {
+            $owners = $links->linkedIndividuals($person, $tag)->concat($links->linkedFamilies($person, $tag));
+            foreach ($owners as $owner) {
+                if (!$owner->canShow() || !$owner->canShowName() || ($scope !== null && !$scope->includes($owner))) continue;
+                foreach ($owner->facts([], false, null, true) as $event) {
+                    if (preg_match($pattern, $event->gedcom())) $timeline->push($event);
+                }
+            }
+        }
+        $timeline = $timeline->unique(static fn ($event) => $event->record()->xref() . ':' . $event->id())->values();
         foreach (\Fisharebest\Webtrees\Registry::container()->get(\Fisharebest\Webtrees\Services\FactSortService::class)->sort($timeline) as $fact) {
             $owner = $fact->record();
             $label = strip_tags($fact->label());
@@ -345,6 +360,10 @@ final class TreeGraph
                 $label .= ' · ' . strip_tags($owner->fullName());
             }
             $profile['facts'][] = [
+                'edit' => $scope === null && $owner->canEdit() && $fact->canEdit()
+                    ? route(\Fisharebest\Webtrees\Http\Controllers\EditFact::class, [
+                        'tree' => $person->tree()->name(), 'xref' => $owner->xref(), 'fact_id' => $fact->id(),
+                    ]) : null,
                 'label' => $label,
                 'date' => strip_tags($fact->date()->display()),
                 'value' => $fact->value(),
@@ -373,11 +392,26 @@ final class TreeGraph
                 ];
             }
         }
-        if ($person->canEdit()) {
+        if ($scope === null && \Fisharebest\Webtrees\Auth::isEditor($person->tree())) {
+            $profile['actions']['factSaved'] = route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, [
+                'module' => '_familia_', 'action' => 'FactSaved', 'tree' => $person->tree()->name(),
+            ]);
+        }
+        if ($scope === null && $person->canEdit()) {
             $params = ['tree' => $person->tree()->name(), 'xref' => $person->xref(), 'url' => $person->url()];
-            foreach (['NOTE', 'OBJE', 'EVEN'] as $tag) {
+            foreach (['EVEN' => 'Outro evento', 'RESI' => 'Residência', 'OCCU' => 'Ocupação', 'EDUC' => 'Educação',
+                'BIRT' => 'Nascimento', 'BAPM' => 'Batismo', 'CHR' => 'Batizado', 'EMIG' => 'Emigração',
+                'IMMI' => 'Imigração', 'DEAT' => 'Falecimento', 'BURI' => 'Sepultamento'] as $tag => $title) {
+                if (in_array($tag, ['BIRT', 'DEAT', 'BURI'], true) && $person->facts([$tag])->isNotEmpty()) continue;
+                $profile['actions']['facts'][$title] = route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
+            }
+            foreach (['NOTE', 'OBJE'] as $tag) {
                 if ($tag !== 'OBJE' || \Fisharebest\Webtrees\Auth::canUploadMedia($person->tree(), \Fisharebest\Webtrees\Auth::user())) {
-                    $profile['actions'][$tag] = route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
+                    $profile['actions'][$tag] = $tag === 'OBJE'
+                        ? route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, [
+                            'module' => '_familia_', 'action' => 'Photo', 'tree' => $person->tree()->name(), 'xref' => $person->xref(),
+                        ])
+                        : route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
                 }
             }
         }
@@ -387,20 +421,16 @@ final class TreeGraph
     private static function actions(Individual $person): array
     {
         $params = ['tree' => $person->tree()->name(), 'xref' => $person->xref(), 'url' => $person->url()];
-        $edit = [];
-        foreach (['NAME' => 'Nome', 'BIRT' => 'Nascimento', 'DEAT' => 'Falecimento'] as $tag => $label) {
-            $fact = $person->facts([$tag])->first();
-            if ($fact?->canEdit()) {
-                $edit[$label] = route(\Fisharebest\Webtrees\Http\Controllers\EditFact::class, $params + ['fact_id' => $fact->id()]);
-            } elseif ($fact === null && $tag !== 'NAME') {
-                $edit[$label] = route(\Fisharebest\Webtrees\Http\Controllers\AddNewFact::class, $params + ['fact' => $tag]);
-            }
-        }
+        $module = ['module' => '_familia_', 'tree' => $person->tree()->name()];
+        $edit = route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, $module + ['action' => 'PersonEdit', 'xref' => $person->xref()]);
         $add = ['Cônjuge' => route(\Fisharebest\Webtrees\Http\Controllers\AddSpouseToIndividual::class, $params)];
-        if ($person->childFamilies()->isEmpty()) {
-            foreach (['M' => 'Pai', 'F' => 'Mãe'] as $sex => $label) {
-                $add[$label] = route(\Fisharebest\Webtrees\Http\Controllers\AddParentToIndividual::class, $params + ['sex' => $sex]);
-            }
+        $parents = [];
+        foreach (ParentLink::slots($person) as $slot => $family) {
+            $father = str_starts_with($slot, 'HUSB');
+            $label = ($father ? 'Pai' : 'Mãe') . ($family ? ' · ' . strip_tags($family->fullName()) : '');
+            $create = route($family ? \Fisharebest\Webtrees\Http\Controllers\AddSpouseToFamily::class : \Fisharebest\Webtrees\Http\Controllers\AddParentToIndividual::class,
+                ['xref' => $family?->xref() ?? $person->xref(), 'sex' => $father ? 'M' : 'F'] + $params);
+            $parents[$slot] = ['label' => $label, 'create' => $create];
         }
         foreach (['Filho ou filha' => $person->spouseFamilies(), 'Irmão ou irmã' => $person->childFamilies()] as $label => $families) {
             foreach ($families as $family) {
@@ -413,6 +443,7 @@ final class TreeGraph
             }
         }
         $add['Filho com outro genitor desconhecido'] = route(\Fisharebest\Webtrees\Http\Controllers\AddChildToIndividual::class, $params + ['sex' => 'U']);
-        return ['edit' => $edit, 'add' => $add];
+        return ['edit' => $edit, 'add' => $add, 'parents' => $parents,
+            'search' => route(\Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction::class, $module + ['action' => 'FaceSearch'])];
     }
 }

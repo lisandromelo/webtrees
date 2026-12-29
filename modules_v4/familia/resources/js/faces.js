@@ -12,6 +12,9 @@ window.familiaFaces = (photo, resetZoom) => {
     let start = null;
     let search;
     let detected = [];
+    const batch = photo.dataset.batch === '1';
+    const candidates = new Map();
+    let scan = 0;
     let generation = 0;
     const config = photo.querySelector('[data-face-models]');
     const detector = config ? window.familiaDetector(config, image) : null;
@@ -40,7 +43,7 @@ window.familiaFaces = (photo, resetZoom) => {
             if (!selection || mark.id !== form?.elements.person.value) box(mark.rect, mark.name, false);
         });
         if (form && !form.hidden) {
-            detected.forEach(rect => box(rect, '', false));
+            detected.forEach((rect, index) => box(rect, batch ? String(index + 1) : '', false));
         }
         if (selection) box(selection, '', true);
         if (form) {
@@ -70,6 +73,9 @@ window.familiaFaces = (photo, resetZoom) => {
     };
     const initialOptions = [...options.options];
     const suggestions = form.querySelector('[data-suggestions]');
+    const queue = document.createElement('div');
+    queue.className = 'fm-review-faces';
+    if (batch) suggestions.before(queue);
     const picker = document.createElement('div');
     picker.className = 'fm-face-picker';
     picker.hidden = true;
@@ -137,6 +143,7 @@ window.familiaFaces = (photo, resetZoom) => {
     });
     const detect = async () => {
         const current = generation;
+        const job = ++scan;
         status.textContent = 'Procurando rostos…';
         try {
             const results = await detector.detect();
@@ -147,8 +154,46 @@ window.familiaFaces = (photo, resetZoom) => {
             status.textContent = detected.length ? 'Clique em um dos rostos destacados.' : results.length
                 ? 'Os rostos detectados já estão marcados. Clique em um deles para editar.' : 'Nenhum rosto detectado. Arraste para marcar.';
             draw();
+            if (batch && detected.length) await reviewFaces(job);
         } catch {
             if (current === generation) status.textContent = 'Detecção indisponível. Arraste para marcar.';
+        }
+    };
+    const reviewFaces = async job => {
+        queue.replaceChildren();
+        for (const [index, rect] of detected.entries()) {
+            if (job !== scan || !photo.isConnected || form.hidden) return;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Rosto ' + (index + 1) + ' · Analisando…';
+            button.disabled = true;
+            queue.append(button);
+            let matches = [];
+            try {
+                matches = await detector.suggest(rect);
+            } catch {
+                // Manual selection remains available when the recognition models fail.
+            }
+            if (job !== scan || !photo.isConnected || form.hidden) return;
+            candidates.set(rect, matches);
+            const possible = matches.find(item => available(item.id));
+            button.disabled = false;
+            const label = possible ? (possible.uncertain ? 'Possível: ' : '') + possible.name : 'Escolher pessoa';
+            button.textContent = 'Rosto ' + (index + 1) + ' · ' + label;
+            button.onclick = () => {
+                if (busy) return;
+                generation++;
+                search?.abort();
+                selection = rect;
+                person.value = '';
+                searchBox.value = '';
+                resetOptions();
+                portrait.checked = false;
+                draw();
+                showPicker();
+                suggest();
+            };
+            if (!selection) status.textContent = 'Revise cada rosto. A marcação só é salva ao confirmar o nome.';
         }
     };
     const suggest = async () => {
@@ -157,13 +202,13 @@ window.familiaFaces = (photo, resetZoom) => {
         suggestions.replaceChildren();
         status.textContent = 'Comparando com as marcações aprovadas…';
         try {
-            const results = await detector.suggest(rect);
+            const results = (candidates.get(rect) ?? await detector.suggest(rect)).filter(item => available(item.id));
             if (current !== generation || selection !== rect) return;
             status.textContent = results.length ? 'Possíveis correspondências. Confirme a pessoa.' : 'Sem correspondência. Escolha uma pessoa da foto ou pesquise pelo nome.';
-            for (const item of results.filter(item => available(item.id))) {
+            for (const item of results) {
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.textContent = item.name;
+                button.textContent = 'Confirmar ' + item.name + (item.uncertain ? ' · baixa confiança' : '');
                 button.onclick = () => {
                     if (![...options.options].some(option => option.value === item.id)) options.append(new Option(item.name, item.id));
                     person.value = item.id;
@@ -187,6 +232,9 @@ window.familiaFaces = (photo, resetZoom) => {
         picker.hidden = true;
         search?.abort();
         generation++;
+        scan++;
+        candidates.clear();
+        queue.replaceChildren();
         detected = [];
         suggestions.replaceChildren();
         selection = null;
@@ -370,7 +418,17 @@ window.familiaFaces = (photo, resetZoom) => {
             if (!initialOptions.some(option => option.value === mark.id)) {
                 initialOptions.push(new Option(mark.name, mark.id));
             }
-            const row = [...photo.querySelectorAll('[data-face-person]')].find(item => item.dataset.facePerson === mark.id);
+            let row = [...photo.querySelectorAll('[data-face-person]')].find(item => item.dataset.facePerson === mark.id);
+            if (!row && !deleting && result.url) {
+                row = document.createElement('a');
+                row.className = 'fm-relative';
+                row.dataset.facePerson = mark.id;
+                row.href = result.url;
+                row.textContent = mark.name;
+                const count = photo.querySelector('[data-photo-count]');
+                count.after(row);
+                count.textContent = 'Na foto (' + photo.querySelectorAll('[data-face-person]').length + ')';
+            }
             if (row && result.portrait) {
                 let image = row.querySelector('img');
                 if (!image) {
@@ -392,11 +450,17 @@ window.familiaFaces = (photo, resetZoom) => {
                 picker.hidden = true;
                 selection = null;
                 detected = detected.filter(rect => rect !== mark.rect);
+                detector?.refresh();
+                if (batch) {
+                    candidates.clear();
+                    scan++;
+                }
                 suggestions.replaceChildren();
                 searchBox.value = '';
                 resetOptions();
                 person.value = '';
                 choose();
+                if (batch) reviewFaces(scan);
             }
         } catch {
             status.textContent = 'Não foi possível salvar a marcação.';

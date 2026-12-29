@@ -106,7 +106,7 @@ foreach ($people as $person) {
                 data-references="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'FaceReferences', 'tree' => $tree->name(), 'xref' => $record->xref()])) ?>"></div>
             <p role="status" data-face-status></p>
         <?php endif ?>
-        <h3>Na foto (<?= $people->count() ?>)</h3>
+        <h3 data-photo-count>Na foto (<?= $people->count() ?>)</h3>
         <?php foreach ($people as $person) : ?>
             <?php $portrait = Face::portraitUrl($person, 80); ?>
             <div class="fm-photo-person">

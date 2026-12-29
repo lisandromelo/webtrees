@@ -127,10 +127,10 @@
             const direct = mode === 'desc' ? (childIds.get(id) || []) : (node.p.parents || []);
             const next = depth + 1 >= state.generations ? [] : [...new Set(direct)].filter((pid) => byId.has(pid));
             node.kids = next.map((pid) => walk(pid, depth + 1, [...path, id], mode === 'asc' ? next.filter((other) => other !== pid) : [])).filter(Boolean);
-            if (mode === 'asc' && !node.p.parents.length && node.p.actions.add?.Pai && depth + 1 < state.generations && primary.length + 2 <= limit) {
-                for (const label of ['Pai', 'Mãe']) {
+            if (mode === 'asc' && node.p.actions.parents && depth + 1 < state.generations && primary.length + 2 <= limit) {
+                for (const [role, option] of Object.entries(node.p.actions.parents)) {
                     const slot = {
-                        p: { name: 'Adicionar ' + label.toLowerCase(), url: node.p.actions.add[label] },
+                        p: { name: role.startsWith('HUSB') ? 'Adicionar pai' : 'Adicionar mãe', url: option.create, child: id, role },
                         slot: true, depth: depth + 1, kids: [], partners: [], coParents: [],
                     };
                     node.kids.push(slot);
@@ -658,7 +658,7 @@
         }
     };
 
-    const render = (branchId = null) => {
+    const render = (branchId = null, anchor = null) => {
         const root = get(state.root) || state.people[0];
         if (!root) {
             viewport.innerHTML = '<p class="p-3">Não há pessoas visíveis nesta árvore.</p>';
@@ -697,7 +697,7 @@
             const body = avatar(node.p) + '<strong>' + escapeHtml(node.p.name) + '</strong>' + (subtitle ? '<small>' + escapeHtml(subtitle) + '</small>' : '');
             const person = node.p;
             if (node.slot) {
-                return '<a' + attrs + ' href="' + escapeHtml(person.url) + '"><strong>+ ' + escapeHtml(person.name) + '</strong></a>';
+                return '<a' + attrs + ' data-child="' + escapeHtml(person.child) + '" data-role="' + escapeHtml(person.role) + '" href="' + escapeHtml(person.url) + '"><strong>+ ' + escapeHtml(person.name) + '</strong></a>';
             }
             if (!person.url) {
                 return '<span' + attrs + '>' + body + '</span>';
@@ -718,6 +718,7 @@
 
         if (referenceName) {
             referenceName.textContent = root.name;
+            referenceName.dataset.xref = root.id;
         }
         const mine = document.getElementById('fm-my-tree');
         if (mine) mine.hidden = mine.dataset.id === root.id;
@@ -733,7 +734,15 @@
         updateToolbar();
         requestAnimationFrame(() => {
             if (document.getElementById('tree-viewport') === viewport) {
-                if (branchId !== null) {
+                if (anchor) {
+                    const card = cardsFor(anchor.id)[anchor.index] || cardsFor(anchor.id)[0];
+                    if (card) {
+                        const box = card.getBoundingClientRect();
+                        viewport.scrollLeft += box.left - anchor.left;
+                        viewport.scrollTop += box.top - anchor.top;
+                        card.classList.add('fm-selected');
+                    }
+                } else if (branchId !== null) {
                     const cards = [...viewport.querySelectorAll('[data-person]')].filter(card => card.dataset.person === branchId);
                     const target = cards.find(card => card.hasAttribute('data-branch')) || cards[0];
                     if (target) {
@@ -922,6 +931,38 @@
         render();
     };
 
+    const cardsFor = id => [...viewport.querySelectorAll('[data-person]')].filter(card => card.dataset.person === id);
+    let lastCard;
+    app.addEventListener('familia-saved', async ({ detail: id }) => {
+        const root = state.root;
+        const fetchTree = async (xref, branch) => {
+            const url = new URL(app.dataset.dataUrl, location.href);
+            url.searchParams.set('xref', xref);
+            url.searchParams.set('mode', branch ? 'desc' : state.mode);
+            url.searchParams.set('spouses', branch || state.spouses ? '1' : '0');
+            url.searchParams.set('generations', branch ? 2 : state.generations);
+            if (!branch && state.branch) url.searchParams.set('branch', state.branch);
+            const response = await fetch(url, { cache: 'no-store' });
+            if (!response.ok) throw new Error();
+            return response.json();
+        };
+        try {
+            const branches = [...state.branches.keys()];
+            const [payload, ...updates] = await Promise.all([fetchTree(root, false), ...branches.map(key => fetchTree(key, true))]);
+            if (state.root !== root) return;
+            const cards = cardsFor(id);
+            const index = Math.max(0, cards.indexOf(lastCard));
+            const box = cards[index]?.getBoundingClientRect() || viewport.getBoundingClientRect();
+            applyPayload(payload);
+            branches.forEach((key, index) => {
+                if (state.branches.has(key)) state.branches.set(key, updates[index].people);
+            });
+            render(null, { id, index, left: box.left, top: box.top });
+        } catch {
+            window.alert('Dados salvos. Recarregue a página para atualizar a árvore.');
+        }
+    });
+
     applyPayload(parsePayload(app.dataset.payload || '{}'));
     render();
     setupGestures();
@@ -931,10 +972,17 @@
     const panel = wrap.querySelector('.fm-panel');
     const choice = wrap.querySelector('.fm-person-choice');
     viewport.addEventListener('click', (event) => {
+        const slot = event.target.closest('[data-child]');
+        if (slot && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            event.preventDefault();
+            showActions(get(slot.dataset.child), slot.dataset.role);
+            return;
+        }
         const card = event.target.closest('[data-person]');
         if (!card || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
             return;
         }
+        lastCard = card;
         const person = get(card.dataset.person) || [...state.branches.values()].flat().find(item => item.id === card.dataset.person);
         if (!person?.url) {
             return;

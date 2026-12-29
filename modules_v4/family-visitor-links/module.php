@@ -7,6 +7,7 @@ namespace Fisharebest\Webtrees\Module;
 use Fisharebest\Webtrees\DB;
 use Fisharebest\Webtrees\VisitorBranch;
 use Fisharebest\Webtrees\Http\Controllers\IndividualPage;
+use Fisharebest\Webtrees\Http\Controllers\Login;
 use Fisharebest\Webtrees\Http\Controllers\MediaPage;
 use Fisharebest\Webtrees\Http\Controllers\MediaFileThumbnail;
 use Fisharebest\Webtrees\Http\Controllers\MediaFileDownload;
@@ -76,7 +77,7 @@ return new class extends AbstractModule implements ModuleConfigInterface, Module
             $xref = $request->getAttribute('xref') ?? $request->getQueryParams()['xref'] ?? '';
             if (!is_string($xref)) throw new HttpForbiddenException();
             $allowed = match ($controller) {
-                TreePage::class, MediaListModule::class, TomSelectIndividual::class => true,
+                Login::class, TreePage::class, MediaListModule::class, TomSelectIndividual::class => true,
                 IndividualPage::class => isset($scope->people[$xref]),
                 MediaPage::class, MediaFileThumbnail::class, MediaFileDownload::class => isset($scope->media[$xref]),
                 ModuleAction::class => $request->getAttribute('module') === '_familia_' && match ($request->getAttribute('action')) {

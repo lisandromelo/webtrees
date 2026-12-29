@@ -20,9 +20,11 @@ declare(strict_types=1);
 namespace Fisharebest\Webtrees\Http\Controllers;
 
 use Fisharebest\Webtrees\Enums\Sex;
+use Fisharebest\Webtrees\Http\Exceptions\HttpForbiddenException;
 use Fisharebest\Webtrees\Http\ViewResponseTrait;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Module\ModuleThemeInterface;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\GedcomEditService;
 use Fisharebest\Webtrees\Tree;
@@ -44,6 +46,7 @@ final class AddUnlinked
 
     public function get(ServerRequestInterface $request, Tree $tree): ResponseInterface
     {
+        $this->checkView();
         $name = Registry::elementFactory()->make('INDI:NAME')->default($tree);
 
         $facts = [
@@ -64,6 +67,7 @@ final class AddUnlinked
 
     public function post(ServerRequestInterface $request, Tree $tree): ResponseInterface
     {
+        $this->checkView();
         $levels = Validator::parsedBody($request)->list('ilevels');
         $tags   = Validator::parsedBody($request)->list('itags');
         $values = Validator::parsedBody($request)->list('ivalues');
@@ -74,5 +78,13 @@ final class AddUnlinked
         $url = Validator::parsedBody($request)->isLocalUrl()->string('url', $individual->url());
 
         return redirect($url);
+    }
+
+    private function checkView(): void
+    {
+        $theme = Registry::container()->get(ModuleThemeInterface::class);
+        if (method_exists($theme, 'simpleView') && $theme->simpleView()) {
+            throw new HttpForbiddenException('Na visão simplificada, adicione a pessoa como familiar na árvore.');
+        }
     }
 }

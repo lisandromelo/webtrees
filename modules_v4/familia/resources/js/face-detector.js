@@ -3,6 +3,7 @@
 (() => {
     let library;
     const loaded = new Map();
+    const vectors = new Map();
     const models = async (config, names) => {
         library ??= new Promise((resolve, reject) => {
             const script = document.createElement('script');
@@ -32,7 +33,7 @@
             await loaded.get(name);
         }
     };
-    const options = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: .45 });
+    const options = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 1024, scoreThreshold: .35 });
     const rectangle = (box, image) => {
         const width = image.naturalWidth;
         const height = image.naturalHeight;
@@ -43,12 +44,24 @@
     };
     const descriptor = async (image, rect) => {
         const [x, y, w, h] = rect.map(n => n / 10000);
+        const width = image.naturalWidth;
+        const height = image.naturalHeight;
+        const side = Math.max(w * width, h * height) * 1.6;
+        const centerX = (x + w / 2) * width;
+        const centerY = (y + h / 2) * height;
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 320;
-        canvas.getContext('2d').drawImage(image, x * image.naturalWidth, y * image.naturalHeight,
-            w * image.naturalWidth, h * image.naturalHeight, 0, 0, 320, 320);
-        const face = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .3 }))
-            .withFaceLandmarks(true).withFaceDescriptor();
+        canvas.width = canvas.height = 384;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#808080';
+        context.fillRect(0, 0, 384, 384);
+        context.drawImage(image, centerX - side / 2, centerY - side / 2, side, side, 0, 0, 384, 384);
+        const faces = await faceapi.detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 384, scoreThreshold: .25 }))
+            .withFaceLandmarks(true).withFaceDescriptors();
+        const distance = face => {
+            const box = face.detection.box;
+            return Math.hypot(box.x + box.width / 2 - 192, box.y + box.height / 2 - 192);
+        };
+        const face = faces.filter(item => distance(item) < 100).sort((a, b) => distance(a) - distance(b))[0];
         return face?.descriptor;
     };
     window.familiaDetector = (config, image) => {
@@ -86,6 +99,7 @@
                 }
                 return null;
             },
+            refresh: () => { references = null; },
             suggest: async rect => {
                 await models(config, ['tinyFaceDetector', 'faceLandmark68TinyNet', 'faceRecognitionNet']);
                 const target = await descriptor(image, rect);
@@ -96,12 +110,20 @@
                     const candidates = await response.json();
                     const matches = [];
                     for (const candidate of candidates) {
+                        const key = JSON.stringify([candidate.src, candidate.rect]);
+                        if (vectors.has(key)) {
+                            matches.push({ ...candidate, vector: vectors.get(key) });
+                            continue;
+                        }
                         const source = new Image();
                         source.src = candidate.src;
                         try {
                             await source.decode();
                             const vector = await descriptor(source, candidate.rect);
-                            if (vector) matches.push({ id: candidate.id, name: candidate.name, vector });
+                            if (vector) {
+                                vectors.set(key, vector);
+                                matches.push({ ...candidate, vector });
+                            }
                         } catch {
                             // Unavailable photos cannot provide a reference.
                         }
@@ -111,8 +133,8 @@
                 const best = new Map();
                 for (const item of await references) {
                     const distance = faceapi.euclideanDistance(target, item.vector);
-                    if (distance < .5 && (!best.has(item.id) || distance < best.get(item.id).distance)) {
-                        best.set(item.id, { id: item.id, name: item.name, distance });
+                    if (distance < .57 && (!best.has(item.id) || distance < best.get(item.id).distance)) {
+                        best.set(item.id, { id: item.id, name: item.name, distance, uncertain: distance >= .5 });
                     }
                 }
                 return [...best.values()].sort((a, b) => a.distance - b.distance).slice(0, 3);

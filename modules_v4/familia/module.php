@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace Fisharebest\Webtrees\Module;
 
 use FamiliaTheme\TreeGraph;
+use FamiliaTheme\PersonEditor;
+use FamiliaTheme\ParentLink;
 use FamiliaTheme\Face;
 use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\DB;
+use Fisharebest\Webtrees\Http\Exceptions\HttpForbiddenException;
+use Fisharebest\Webtrees\Services\MediaFileService;
+use Fisharebest\Webtrees\Services\PendingChangesService;
 use Fisharebest\Webtrees\VisitorBranch;
 use Fisharebest\Webtrees\Http\Controllers\HomePage;
 use Fisharebest\Webtrees\Http\Controllers\SearchGeneral;
@@ -14,23 +20,32 @@ use Fisharebest\Webtrees\Http\Controllers\TreePage;
 use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
+use Fisharebest\Webtrees\Media;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Session;
 use Fisharebest\Webtrees\Services\ModuleService;
+use Fisharebest\Webtrees\Services\RelationshipService;
+use Fisharebest\Webtrees\Services\SearchService;
+use Illuminate\Support\Collection;
 use Fisharebest\Webtrees\Tree;
 use Fisharebest\Webtrees\Validator;
 use Fisharebest\Webtrees\View;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\MiddlewareInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 use function asset;
 use function response;
 use function route;
 
 require_once __DIR__ . '/TreeGraph.php';
+require_once __DIR__ . '/PersonEditor.php';
+require_once __DIR__ . '/ParentLink.php';
 require_once __DIR__ . '/Face.php';
+require_once __DIR__ . '/Banner.php';
 
-return new class extends AbstractModule implements ModuleThemeInterface, ModuleCustomInterface {
+return new class extends AbstractModule implements ModuleThemeInterface, ModuleCustomInterface, MiddlewareInterface {
     use ModuleThemeTrait;
     use ModuleCustomTrait;
 
@@ -200,6 +215,29 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
     public function memoriesUrl(Tree $tree): string
     {
         return Registry::container()->get(MediaListModule::class)->listUrl($tree, $this->simpleView() ? ['go' => 1, 'subdirs' => 1, 'max' => 40] : []);
+    }
+
+    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+    {
+        $controller = $request->getAttribute('route')->controller;
+        $tree = $request->getAttribute('tree');
+        if ($tree instanceof Tree && is_a($controller, ModuleChartInterface::class, true)
+            && $controller !== RelationshipsChartModule::class
+            && Registry::container()->get(ModuleThemeInterface::class) === $this && $this->simpleView()) {
+            $xref = $request->getAttribute('xref');
+            $person = is_string($xref) ? Registry::individualFactory()->make($xref, $tree) : null;
+            if ($person instanceof Individual) {
+                Auth::checkIndividualAccess($person, false, true);
+                return redirect($this->treeChartUrl($person, 'both'));
+            }
+            return redirect($this->treeUrl($tree));
+        }
+        return $handler->handle($request);
+    }
+
+    public function relationshipPath(array $nodes, string $relationship, \Fisharebest\Webtrees\Services\RelationshipService $service): string
+    {
+        return view('familia::relationship-path', ['nodes' => $nodes, 'relationship' => $relationship, 'service' => $service, 'theme' => $this]);
     }
 
     public function relationshipUrl(Individual $person, Individual|null $reference = null): string
@@ -372,12 +410,102 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         if (!$this->simpleView()) {
             return redirect($list->listUrl($tree));
         }
+        $params = Validator::queryParams($request);
+        $query = trim($params->string('query', ''));
+        $suggest = $params->boolean('suggest', false);
+        $scope = VisitorBranch::active($tree);
+        $headers = ['cache-control' => 'private, no-store'];
+        if ($suggest && mb_strlen($query) < 3) {
+            return response([], headers: $headers);
+        }
+
+        $people = $query === ''
+            ? DB::table('individuals')->where('i_file', $tree->id())
+                ->when($scope, static fn ($sql) => $sql->whereIn('i_id', array_keys($scope->people)))->get()
+                ->map(Registry::individualFactory()->mapper($tree))
+            : Registry::container()->get(SearchService::class)
+                ->searchIndividualNames([$tree], preg_split('/\s+/', $query), 0, $suggest && !$scope ? 12 : PHP_INT_MAX);
+        $people = $people->filter(static fn ($person) =>
+            ($scope === null || isset($scope->people[$person->xref()])) && $person->canShow() && $person->canShowName());
+
+        // The name index also contains alternate names. Match the visible name just as people.js does.
+        $displayName = static fn (Individual $person): string => html_entity_decode(strip_tags($person->fullName()));
+        if ($query !== '') {
+            $normalize = static fn (string $text): string => mb_strtoupper(preg_replace('/\p{Mn}/u', '', \Normalizer::normalize($text, \Normalizer::FORM_D)));
+            $needle = $normalize($query);
+            $people = $people->filter(static fn ($person) => str_contains($normalize($displayName($person)), $needle));
+        }
+
+        if ($suggest) {
+            return response($people->map($displayName)
+                ->unique()->take(8)->values()->all(), headers: $headers);
+        }
+
+        $reference = $this->personalProfile($tree);
+        $withDistance = $query === '' || $params->boolean('distance', false);
+        $rows = $this->peopleRows($people, $reference, $scope, $withDistance);
+        if ($params->boolean('rows', false)) {
+            return response($rows, headers: $headers);
+        }
+
         return $this->viewResponse('familia::people', [
             'title' => 'Pessoas',
             'tree' => $tree,
             'theme' => $this,
-            'reference' => $this->personalProfile($tree),
+            'reference' => $reference,
+            'query' => $query,
+            'rows' => $rows,
         ]);
+    }
+
+    private function peopleRows(Collection $people, ?Individual $reference, ?VisitorBranch $scope, bool $withDistance): array
+    {
+        $relationships = Registry::container()->get(RelationshipService::class);
+        $distance = [];
+        if ($withDistance && $reference !== null && $people->isNotEmpty()) {
+            $queue = [$reference];
+            $distance[$reference->xref()] = 0;
+            $visited = [];
+            for ($i = 0; $i < count($queue); $i++) {
+                $person = $queue[$i];
+                foreach ($person->childFamilies()->concat($person->spouseFamilies()) as $family) {
+                    if (($scope !== null && !isset($scope->families[$family->xref()])) || isset($visited[$family->xref()])) {
+                        continue;
+                    }
+                    $visited[$family->xref()] = true;
+                    foreach ($family->spouses()->concat($family->children()) as $relative) {
+                        if (($scope === null || isset($scope->people[$relative->xref()])) && $relative->canShowName() && !isset($distance[$relative->xref()])) {
+                            $distance[$relative->xref()] = $distance[$person->xref()] + 1;
+                            $queue[] = $relative;
+                        }
+                    }
+                }
+            }
+        }
+        $rows = [];
+        foreach ($people as $person) {
+            $name = $person->getAllNames()[$person->getPrimaryName()];
+            $birth = $person->getBirthDate();
+            $death = $person->getDeathDate();
+            $rows[] = [
+                'id' => $person->xref(),
+                'name' => html_entity_decode(strip_tags($person->fullName())),
+                'given' => $name['givn'] ?? '',
+                'surname' => $name['surn'] ?? '',
+                'distance' => $distance[$person->xref()] ?? PHP_INT_MAX,
+                'relation' => $reference === null ? '' : ($reference === $person ? 'Você' : strip_tags($relationships->getCloseRelationshipName($reference, $person))),
+                'birth' => strip_tags($birth->display()),
+                'death' => strip_tags($death->display()),
+                'birthDate' => $birth->isOK() ? $birth->minimumJulianDay() : null,
+                'deathDate' => $death->isOK() ? $death->minimumJulianDay() : null,
+                'birthPlace' => $person->getBirthPlace()->gedcomName(),
+                'deathPlace' => $person->getDeathPlace()->gedcomName(),
+                'photo' => \FamiliaTheme\Face::portraitUrl($person),
+                'url' => $person->url(),
+                'tree' => $this->treeChartUrl($person, 'both'),
+            ];
+        }
+        return $rows;
     }
 
     public function getFaceReferencesAction(ServerRequestInterface $request): ResponseInterface
@@ -399,7 +527,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
                 if (!$file || !($rect = Face::mark($person, $file))) continue;
                 $references[] = [
                     'id' => $person->xref(), 'name' => strip_tags($person->fullName()),
-                    'rect' => $rect, 'src' => $file->imageUrl(1000, 1000, 'contain'),
+                    'media' => $media->xref(), 'rect' => $rect, 'src' => $file->imageUrl(1000, 1000, 'contain'),
                 ];
             }
         }
@@ -432,7 +560,7 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             !($remove ? Face::remove($person, $file) : ($rect !== null && Face::save($person, $file, $rect, $body->boolean('portrait', false))))) {
             return response(['error' => 'Não foi possível salvar a marcação. Confira a foto e a pessoa selecionada.']);
         }
-        return response(['pending' => $person->isPendingAddition(), 'name' => strip_tags($person->fullName()),
+        return response(['pending' => $person->isPendingAddition(), 'name' => strip_tags($person->fullName()), 'url' => $person->url(),
             'portrait' => Face::portraitUrl($person)]);
     }
 
@@ -448,6 +576,139 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
             return redirect($file->imageUrl(320, 320, 'crop'));
         }
         return response(Face::crop($file, $rect), headers: ['content-type' => 'image/jpeg', 'cache-control' => 'private, no-store']);
+    }
+
+    private function photoOwner(ServerRequestInterface $request): Individual
+    {
+        $tree = Validator::attributes($request)->tree();
+        if (!Auth::canUploadMedia($tree, Auth::user())) throw new HttpForbiddenException();
+        $xref = Validator::queryParams($request)->isXref()->string('xref');
+        return Auth::checkIndividualAccess(Registry::individualFactory()->make($xref, $tree), true);
+    }
+
+    public function getPhotoAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $person = $this->photoOwner($request);
+        return $this->viewResponse('familia::add-photo', [
+            'title' => 'Adicionar foto',
+            'tree' => $person->tree(),
+            'person' => $person,
+            'error' => '',
+            'caption' => '',
+        ]);
+    }
+
+    public function postPhotoAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $person = $this->photoOwner($request);
+        $tree = $person->tree();
+        $caption = trim(Validator::parsedBody($request)->string('caption', ''));
+        $result = $this->importPhoto($request, $tree, $caption, $person);
+        if ($result instanceof Media) return redirect($person->url());
+        return $this->viewResponse('familia::add-photo', [
+            'title' => 'Adicionar foto', 'tree' => $tree, 'person' => $person,
+            'error' => $result, 'caption' => $caption,
+        ]);
+    }
+
+    private function batchKey(Tree $tree): string
+    {
+        if (!Auth::canUploadMedia($tree, Auth::user())) throw new HttpForbiddenException();
+        return 'familia_batch_' . $tree->id() . '_' . Auth::id();
+    }
+
+    public function getPhotoBatchAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $batch = Session::get($this->batchKey($tree), []);
+        $photos = [];
+        foreach ($batch as $xref) {
+            $media = Registry::mediaFactory()->make($xref, $tree);
+            if (!$media instanceof Media || !$media->canShow() || !$media->canEdit()) continue;
+            $file = $media->firstImageFile();
+            if ($file !== null) $photos[] = $this->batchPhoto($media);
+        }
+        return $this->viewResponse('familia::photo-batch', [
+            'title' => 'Importar fotos', 'tree' => $tree, 'photos' => $photos, 'theme' => $this,
+        ]);
+    }
+
+    private function batchPhoto(Media $media): array
+    {
+        return [
+            'url' => $media->url(),
+            'src' => $media->firstImageFile()->imageUrl(240, 180, 'contain'),
+            'title' => strip_tags($media->fullName()),
+        ];
+    }
+
+    public function postPhotoBatchAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        $key = $this->batchKey($tree);
+        $body = Validator::parsedBody($request);
+        $id = $body->string('id');
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new HttpForbiddenException();
+        $batch = Session::get($key, []);
+        if (isset($batch[$id])) {
+            $media = Registry::mediaFactory()->make($batch[$id], $tree);
+            if ($media instanceof Media && $media->canEdit() && $media->firstImageFile()) {
+                return response($this->batchPhoto($media));
+            }
+        }
+        $upload = $request->getUploadedFiles()['file'] ?? null;
+        $filename = $upload instanceof \Psr\Http\Message\UploadedFileInterface ? ($upload->getClientFilename() ?? '') : '';
+        $caption = mb_substr(trim(preg_replace('/[\x00-\x1f\x7f]/', '', pathinfo($filename, PATHINFO_FILENAME))), 0, 255);
+        $media = $this->importPhoto($request, $tree, $caption);
+        if (is_string($media)) return response(['error' => $media]);
+        $batch[$id] = $media->xref();
+        Session::put($key, array_slice($batch, -100, null, true));
+        return response($this->batchPhoto($media));
+    }
+
+    private function importPhoto(ServerRequestInterface $request, Tree $tree, string $caption, ?Individual $person = null): Media|string
+    {
+        $upload = $request->getUploadedFiles()['file'] ?? null;
+        $extension = null;
+        if ($upload instanceof \Psr\Http\Message\UploadedFileInterface && $upload->getError() === UPLOAD_ERR_OK) {
+            $stream = $upload->getStream();
+            $image = @getimagesizefromstring($stream->read(1048576));
+            $stream->rewind();
+            $extension = match ($image[2] ?? null) {
+                IMAGETYPE_JPEG => 'jpg',
+                IMAGETYPE_PNG => 'png',
+                IMAGETYPE_WEBP => 'webp',
+                IMAGETYPE_GIF => 'gif',
+                default => null,
+            };
+        }
+        if ($extension === null) {
+            return 'Escolha uma foto válida em JPG, PNG, WebP ou GIF.';
+        } elseif (mb_strlen($caption) > 255 || preg_match('/[\x00-\x1f\x7f]/', $caption)) {
+            return 'Informe uma legenda de até 255 caracteres em uma linha.';
+        } else {
+            $service = Registry::container()->get(MediaFileService::class);
+            $file = $service->uploadFile($request->withParsedBody([
+                'file_location' => 'upload', 'folder' => '', 'auto' => '0',
+                'new_file' => bin2hex(random_bytes(16)) . '.' . $extension,
+            ]));
+            if ($file !== '') {
+                $title = Registry::elementFactory()->make('OBJE:FILE:TITL')->canonical($caption);
+                $gedcom = "0 @@ OBJE\n" . $service->createMediaFileGedcom($file, 'photo', $title, '');
+                try {
+                    return DB::transaction(static function () use ($tree, $person, $gedcom): Media {
+                        $media = $tree->createMediaObject($gedcom);
+                        Registry::container()->get(PendingChangesService::class)->acceptRecord($media);
+                        $person?->createFact('1 OBJE @' . $media->xref() . '@', true);
+                        return $media;
+                    });
+                } catch (\Throwable $exception) {
+                    $tree->mediaFilesystem()->delete($file);
+                    throw $exception;
+                }
+            }
+            return 'Não foi possível enviar a foto. Tente novamente.';
+        }
     }
 
     public function postCaptionAction(ServerRequestInterface $request): ResponseInterface
@@ -477,6 +738,53 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         return response(['caption' => $title, 'fact_id' => md5($updated), 'pending' => $media->isPendingAddition()]);
     }
 
+    private function editablePerson(ServerRequestInterface $request, string $key): Individual
+    {
+        $tree = Validator::attributes($request)->tree();
+        if (!Auth::isEditor($tree) || VisitorBranch::active($tree) !== null) throw new HttpForbiddenException();
+        $xref = Validator::queryParams($request)->isXref()->string($key);
+        $person = Auth::checkIndividualAccess(Registry::individualFactory()->make($xref, $tree), true);
+        if (!$person->canEdit() || !$person->canShow() || !$person->canShowName()) throw new HttpForbiddenException();
+        return $person;
+    }
+
+    public function getPersonEditAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $person = $this->editablePerson($request, 'xref');
+        $slot = Validator::queryParams($request)->string('slot', '');
+        try {
+            $data = $slot === '' ? PersonEditor::fields($person)
+                : ['choices' => ParentLink::choices($person, $this->editablePerson($request, 'parent'), $slot)];
+        } catch (\DomainException $e) {
+            $data = ['error' => $e->getMessage()];
+        }
+        return response($data, headers: ['cache-control' => 'private, no-store']);
+    }
+
+    public function postPersonEditAction(ServerRequestInterface $request): ResponseInterface
+    {
+        try {
+            DB::transaction(function () use ($request): void {
+                $person = $this->editablePerson($request, 'xref');
+                $slot = Validator::queryParams($request)->string('slot', '');
+                if ($slot === '') {
+                    PersonEditor::save($person, (array) $request->getParsedBody());
+                } else {
+                    ParentLink::save($person, $this->editablePerson($request, 'parent'), $slot, Validator::parsedBody($request)->string('choice'));
+                }
+            });
+            return response(['saved' => true]);
+        } catch (\DomainException $e) {
+            return response(['error' => $e->getMessage()]);
+        }
+    }
+
+    public function getFactSavedAction(ServerRequestInterface $request): ResponseInterface
+    {
+        if (!Auth::isEditor(Validator::attributes($request)->tree())) throw new HttpForbiddenException();
+        return response('<span id="fm-fact-saved">Fato salvo.</span>', headers: ['cache-control' => 'private, no-store']);
+    }
+
     public function getProfileAction(ServerRequestInterface $request): ResponseInterface
     {
         $tree = Validator::attributes($request)->tree();
@@ -486,6 +794,25 @@ return new class extends AbstractModule implements ModuleThemeInterface, ModuleC
         $profile = TreeGraph::profile($person, $this->personalProfile($tree));
         $profile['deleteButton'] = view('familia::delete-person', ['record' => $person, 'tree' => $tree, 'theme' => $this]);
         return response($profile, headers: ['cache-control' => 'private, no-store']);
+    }
+
+    public function postBannerAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $tree = Validator::attributes($request)->tree();
+        if (!Auth::isManager($tree) || VisitorBranch::active($tree) !== null) {
+            throw new HttpForbiddenException();
+        }
+        $body = Validator::parsedBody($request);
+        $family = Auth::checkFamilyAccess(Registry::familyFactory()->make(Validator::parsedBody($request)->isXref()->string('family'), $tree));
+        try {
+            $data = (new \FamiliaTheme\Banner())->build($family, $body->boolean('partners', false));
+            foreach (['site', 'app'] as $key) {
+                $data['codes'][] = \FamiliaTheme\Banner::qr($body->string($key));
+            }
+        } catch (\DomainException $exception) {
+            return response(['error' => $exception->getMessage()], headers: ['cache-control' => 'no-store']);
+        }
+        return response($data, headers: ['cache-control' => 'private, no-store']);
     }
 
     public function getTreeDataAction(ServerRequestInterface $request): ResponseInterface

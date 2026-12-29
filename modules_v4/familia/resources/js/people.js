@@ -2,8 +2,8 @@
 
 (() => {
     const app = document.getElementById('fm-people');
-    const rows = JSON.parse(document.getElementById('fm-people-data').textContent);
-    const byId = new Map(rows.map(row => [row.id, row]));
+    let rows = JSON.parse(document.getElementById('fm-people-data').textContent);
+    let byId = new Map(rows.map(row => [row.id, row]));
     const body = app.querySelector('tbody');
     const search = app.querySelector('#fm-search-person');
     const sort = app.querySelector('#fm-sort-person');
@@ -26,7 +26,7 @@
         return td;
     };
     const render = () => {
-        const query = normalize(search.value.trim());
+        const query = remote ? '' : normalize(search.value.trim());
         const key = sort.value;
         const filtered = rows.filter(row => {
             const surname = normalize(row.surname.trim());
@@ -91,6 +91,69 @@
         panel.closeProfile();
         render();
     };
+    // The unfiltered directory already contains all rows and can filter locally.
+    let remote = !!app.dataset.query;
+    let loaded = app.dataset.query;
+    let hasDistance = !remote;
+    let timer, request;
+    const refresh = () => {
+        clearTimeout(timer);
+        request?.abort();
+        const query = search.value.trim();
+        const distance = sort.value === 'relation';
+        if (!remote || (query === loaded && (!distance || hasDistance))) {
+            reset();
+            return;
+        }
+        panel.closeProfile();
+        body.replaceChildren();
+        const count = app.querySelector('#fm-list-count');
+        count.textContent = 'Buscando…';
+        previous.disabled = next.disabled = true;
+        app.querySelector('#fm-page').textContent = '';
+        timer = setTimeout(async () => {
+            const url = new URL(location.href);
+            url.searchParams.set('query', query);
+            url.searchParams.set('rows', '1');
+            url.searchParams.set('distance', distance ? '1' : '0');
+            const controller = request = new AbortController();
+            try {
+                const result = await fetch(url, { signal: controller.signal });
+                if (!result.ok) throw new Error();
+                const data = await result.json();
+                if (controller.signal.aborted) return;
+                if (!Array.isArray(data)) throw new Error();
+                rows = data;
+                byId = new Map(rows.map(row => [row.id, row]));
+                loaded = query;
+                remote = !!query;
+                hasDistance = distance || !remote;
+                url.searchParams.delete('rows');
+                url.searchParams.delete('distance');
+                history.replaceState(history.state, '', url);
+                reset();
+            } catch {
+                if (!controller.signal.aborted) count.textContent = 'Falha na busca. Tente novamente.';
+            }
+        }, 350);
+    };
+    app.addEventListener('familia-saved', async () => {
+        const url = new URL(location.href);
+        url.searchParams.set('query', loaded);
+        url.searchParams.set('rows', '1');
+        url.searchParams.set('distance', hasDistance ? '1' : '0');
+        try {
+            const response = await fetch(url, { cache: 'no-store' });
+            if (!response.ok) throw new Error();
+            const data = await response.json();
+            if (loaded !== url.searchParams.get('query')) return;
+            rows = data;
+            byId = new Map(rows.map(row => [row.id, row]));
+            render();
+        } catch {
+            window.alert('Dados salvos. Recarregue a página para atualizar a lista.');
+        }
+    });
     toggle.onclick = () => {
         filters.hidden = !filters.hidden;
         toggle.setAttribute('aria-expanded', String(!filters.hidden));
@@ -102,11 +165,11 @@
         if (label === 'Limpar filtros') search.value = '';
         initial = label === initial || label === 'Limpar filtros' ? '' : label;
         filters.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item.textContent === initial)));
-        reset();
+        refresh();
     };
-    search.addEventListener('input', reset);
-    sort.addEventListener('change', reset);
-    size.addEventListener('change', reset);
+    search.addEventListener('input', refresh);
+    sort.addEventListener('change', refresh);
+    size.addEventListener('change', refresh);
     previous.onclick = () => { page--; render(); };
     next.onclick = () => { page++; render(); };
     body.onclick = event => {

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\FlashMessages;
 use Fisharebest\Webtrees\Http\Controllers\SearchQuickAction;
 use Fisharebest\Webtrees\I18N;
@@ -33,6 +34,7 @@ $people  = method_exists($theme, 'peopleUrl') ? $theme->peopleUrl($tree) : $home
 $search  = method_exists($theme, 'searchUrl') ? $theme->searchUrl($tree) : $home;
 $script  = method_exists($theme, 'scriptUrl') ? $theme->scriptUrl() : '';
 $simple = $tree !== null && $theme->simpleView();
+$accountName = Auth::check() ? trim(Auth::user()->realName()) ?: Auth::user()->userName() : '';
 $query = $request->getQueryParams();
 $query['familia_view'] = $simple ? 'professional' : 'simple';
 $switch = $request->getUri()->withQuery(http_build_query($query));
@@ -141,7 +143,16 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                             <?php endforeach ?>
                         </div>
                     <?php endif ?>
-                    <?php if ($simple) : ?><details class="fm-account"><summary>Conta</summary><div><?php endif ?>
+                    <?php if ($simple) : ?>
+                        <details class="fm-account">
+                            <summary title="<?= e($accountName ?: 'Conta') ?>">
+                                <?= e($accountName !== '' ? preg_split('/\s+/u', $accountName, 2)[0] : 'Conta') ?>
+                            </summary>
+                            <div>
+                                <?php if ($accountName !== '') : ?>
+                                    <strong class="fm-account-name"><?= e($accountName) ?></strong>
+                                <?php endif ?>
+                    <?php endif ?>
                     <?php foreach ($theme->userMenu($tree) as $menu) : ?>
                         <?php if ($menu->getSubmenus() !== []) : ?>
                             <div class="dropdown">
@@ -179,12 +190,6 @@ $icon    = static fn (string $name): string => method_exists($theme, 'icon') ? $
                         </div>
                     <?php endforeach ?>
                 </div>
-                <?php if ($simple && $section === 'people' && !str_contains($content, 'id="fm-people"') && \Fisharebest\Webtrees\Auth::isManager($tree)) : ?>
-                    <div class="fm-actions mb-3">
-                        <a href="<?= e(route(\Fisharebest\Webtrees\Http\Controllers\AddUnlinked::class, ['tree' => $tree->name(), 'url' => $people])) ?>">Adicionar pessoa</a>
-                    </div>
-                <?php endif ?>
-
                 <?= $content ?>
             </main>
 

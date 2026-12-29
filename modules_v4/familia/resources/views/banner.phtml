@@ -1,0 +1,34 @@
+<?php
+use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
+?>
+<dialog id="fm-banner" aria-labelledby="fm-banner-title">
+    <form method="post" action="<?= e(route(ModuleAction::class, ['module' => $theme->name(), 'action' => 'Banner', 'tree' => $tree->name()])) ?>">
+        <?= csrf_field() ?>
+        <h2 id="fm-banner-title">Banner da família</h2>
+        <label>Modelo do banner
+            <select class="form-select" name="layout">
+                <option value="light">Ramos · fundo claro</option>
+                <option value="dark">Ramos · fundo escuro</option>
+                <option value="mosaic">Mosaico</option>
+                <option value="list">Lista por ramo</option>
+            </select>
+        </label>
+        <label>Casal central<select class="form-select" required name="family"></select></label>
+        <label><input type="checkbox" name="partners" checked> Incluir cônjuges dos descendentes</label>
+        <?php foreach (['site' => 'Site da família', 'app' => 'Aplicativo externo'] as $key => $label) : ?>
+            <fieldset>
+                <legend>QR Code · <?= $label ?></legend>
+                <label>Link<input class="form-control" name="<?= $key ?>" type="url" required maxlength="500" placeholder="https://" pattern="https?://.+"></label>
+                <label>Descrição impressa<input class="form-control" name="<?= $key ?>Label" required maxlength="64" pattern=".*\S.*"></label>
+            </fieldset>
+        <?php endforeach ?>
+        <p>Confira as fotos e os dados de pessoas vivas antes de compartilhar. Para o PDF, use escala de 100%, sem margens nem cabeçalhos.</p>
+        <div class="fm-actions">
+            <button class="fm-btn" type="submit" disabled>Gerar prévia</button>
+            <button type="button" class="fm-btn" data-print hidden>Imprimir / Salvar PDF</button>
+            <button type="button" class="pill" data-close>Fechar</button>
+        </div>
+        <output aria-live="polite"></output>
+    </form>
+    <iframe title="Prévia do banner" hidden></iframe>
+</dialog>

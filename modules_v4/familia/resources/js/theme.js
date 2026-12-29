@@ -1,6 +1,65 @@
 'use strict';
 
 (function () {
+    const input = document.querySelector('input[list="fm-suggestions"]');
+    if (input) {
+        let timer, request;
+        input.addEventListener('input', () => {
+            clearTimeout(timer);
+            request?.abort();
+            input.list.replaceChildren();
+            const query = input.value.trim();
+            if (query.length < 3) return;
+            timer = setTimeout(async () => {
+                const url = new URL(input.form.action);
+                url.search = new URLSearchParams(new FormData(input.form));
+                url.searchParams.set('suggest', '1');
+                const controller = request = new AbortController();
+                try {
+                    const result = await fetch(url, { signal: controller.signal });
+                    if (!result.ok) return;
+                    const names = await result.json();
+                    if (!controller.signal.aborted) input.list.replaceChildren(...names.map(name => new Option(name, name)));
+                } catch {
+                    // The regular search form remains available offline or on failure.
+                }
+            }, 350);
+        });
+        input.form.addEventListener('submit', () => {
+            clearTimeout(timer);
+            request?.abort();
+        });
+    }
+
+    const upload = document.querySelector('.fm-add-photo form');
+    if (upload) {
+        const preview = upload.querySelector('[data-preview]');
+        const input = upload.elements.file;
+        const status = upload.querySelector('[data-paste-status]');
+        input.onchange = () => {
+            status.textContent = '';
+            if (preview.src) URL.revokeObjectURL(preview.src);
+            preview.hidden = !input.files.length;
+            if (!preview.hidden) preview.src = URL.createObjectURL(input.files[0]);
+        };
+        document.addEventListener('paste', event => {
+            const image = [...(event.clipboardData?.items || [])].find(item =>
+                item.kind === 'file' && item.type.startsWith('image/'));
+            if (!image) return;
+            event.preventDefault();
+            const file = image.getAsFile();
+            if (!file || !input.accept.split(',').includes(file.type)) {
+                status.textContent = 'Cole uma imagem em JPG, PNG, WebP ou GIF.';
+                return;
+            }
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            status.textContent = 'Imagem colada. Confira a prévia antes de salvar.';
+        });
+        upload.onsubmit = () => { upload.querySelector('[type=submit]').disabled = true; };
+    }
     const personForm = document.querySelector('.fm-new-person form');
     if (personForm) {
         const cards = [...personForm.querySelectorAll(':scope > .card')];

@@ -1,0 +1,27 @@
+<?php
+
+use Fisharebest\Webtrees\Http\RequestHandlers\ModuleAction;
+use Fisharebest\Webtrees\Registry;
+use Fisharebest\Webtrees\Services\MediaFileService;
+
+?>
+<section class="fm-add-photo">
+    <h1>Adicionar foto de <?= $person->fullName() ?></h1>
+    <form method="post" enctype="multipart/form-data" action="<?= e(route(ModuleAction::class, [
+        'module' => '_familia_', 'action' => 'Photo', 'tree' => $tree->name(), 'xref' => $person->xref(),
+    ])) ?>">
+        <?= csrf_field() ?>
+        <?php if ($error !== '') : ?><p role="alert"><?= e($error) ?></p><?php endif ?>
+        <label for="fm-photo-file">Escolha uma foto ou cole uma imagem com Ctrl+V</label>
+        <input type="file" id="fm-photo-file" class="form-control" name="file" accept="image/jpeg,image/png,image/webp,image/gif" required>
+        <small>JPG, PNG, WebP ou GIF · Até <?= e(Registry::container()->get(MediaFileService::class)->maxUploadFilesize()) ?></small>
+        <span role="status" data-paste-status></span>
+        <img hidden alt="Prévia da foto" data-preview>
+        <label for="fm-photo-caption">Legenda (opcional)</label>
+        <input type="text" class="form-control" id="fm-photo-caption" name="caption" maxlength="255" value="<?= e($caption) ?>">
+        <div class="fm-actions">
+            <button type="submit" class="btn btn-primary">Salvar foto</button>
+            <a href="<?= e($person->url()) ?>">Cancelar</a>
+        </div>
+    </form>
+</section>

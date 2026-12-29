@@ -242,9 +242,9 @@ abstract readonly class AbstractPortuguese extends AbstractLanguage
             Relationship::fixed(...$this->da('prima'))->parent()->sibling()->daughter(),
             Relationship::fixed(...$this->do('primo'))->parent()->sibling()->son(),
             // Dynamic relationships
-            Relationship::dynamic(fn (int $n) => $this->great($n - 1, 'avó', 'da '))->ancestor()->female(),
-            Relationship::dynamic(fn (int $n) => $this->great($n - 1, 'avô', 'do '))->ancestor()->male(),
-            Relationship::dynamic(fn (int $n) => $this->great($n - 1, 'avô/avó', 'do '))->ancestor(),
+            Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'avó', 'da '))->ancestor()->female(),
+            Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'avô', 'do '))->ancestor()->male(),
+            Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'avô/avó', 'do '))->ancestor(),
             Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'neta', 'da '))->descendant()->female(),
             Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'neto', 'do '))->descendant()->male(),
             Relationship::dynamic(fn (int $n) => $this->great($n - 2, 'neto/a', 'do '))->descendant(),

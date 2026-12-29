@@ -46,7 +46,8 @@ abstract class AbstractPortugueseTestCase extends AbstractLanguageTestCase
         $nephewFromBro = self::male('npb', "1 FAMC @fbro@");
         $cousinFemale = self::female('cf', "1 FAMC @fbro@");
         $cousinMale = self::male('cm', "1 FAMC @fbro@");
-        $paternalGF = self::male('pgf', "1 FAMS @fgp@");
+        $paternalGF = self::male('pgf', "1 FAMS @fgp@\n1 FAMC @fggp@");
+        $ancestor = self::male('ggf', "1 FAMS @fggp@");
         $paternalGM = self::female('pgm', "1 FAMS @fgp@");
         $greatAunt = self::female('ga', "1 FAMC @fgp@");
         $greatUncle = self::male('gu', "1 FAMC @fgp@");
@@ -59,14 +60,15 @@ abstract class AbstractPortugueseTestCase extends AbstractLanguageTestCase
         $fw = self::family('fw', "0 @fw@ FAM\n1 HUSB @fw_h@\n1 WIFE @fw_w@\n1 CHIL @w@");
         $fbro = self::family('fbro', "0 @fbro@ FAM\n1 HUSB @bh@\n1 CHIL @nb@\n1 CHIL @npb@\n1 CHIL @cf@\n1 CHIL @cm@");
         $fgp = self::family('fgp', "0 @fgp@ FAM\n1 HUSB @pgf@\n1 WIFE @pgm@\n1 CHIL @fh@\n1 CHIL @ga@\n1 CHIL @gu@");
+        $fggp = self::family('fggp', "0 @fggp@ FAM\n1 HUSB @ggf@\n1 CHIL @pgf@");
         $fe = self::family('fe', "0 @fe@ FAM\n1 ENGA Y\n1 HUSB @fan@\n1 WIFE @eng@");
 
         self::registerStubs(
             [$husband, $wife, $son, $daughter, $exHusband, $adoptedSon, $stepDaughter,
              $fatherOfH, $motherOfH, $fatherOfW, $motherOfW, $brotherOfH, $sisterOfH,
              $nieceFromBro, $nephewFromBro, $cousinFemale, $cousinMale,
-             $paternalGF, $paternalGM, $greatAunt, $greatUncle, $engaged, $fiance],
-            [$fm, $fd, $fp, $fw, $fbro, $fgp, $fe]
+             $ancestor, $paternalGF, $paternalGM, $greatAunt, $greatUncle, $engaged, $fiance],
+            [$fm, $fd, $fp, $fw, $fbro, $fgp, $fggp, $fe]
         );
 
         // Partners
@@ -102,9 +104,11 @@ abstract class AbstractPortugueseTestCase extends AbstractLanguageTestCase
         self::assertRelationshipNames('avô', 'neto', [$son, $fm, $husband, $fp, $fatherOfH]);
         self::assertRelationshipName('neta', [$fatherOfH, $fp, $husband, $fm, $daughter]);
 
-        // Great-grandparents (dynamic) - n-1=2 → "tris"
-        self::assertRelationshipName('trisavô', [$son, $fm, $husband, $fp, $fatherOfH, $fgp, $paternalGF]);
-        self::assertRelationshipName('trisavó', [$son, $fm, $husband, $fp, $fatherOfH, $fgp, $paternalGM]);
+        // Third and fourth generations
+        self::assertRelationshipName('bisavô', [$son, $fm, $husband, $fp, $fatherOfH, $fgp, $paternalGF]);
+        self::assertRelationshipName('bisavó', [$son, $fm, $husband, $fp, $fatherOfH, $fgp, $paternalGM]);
+
+        self::assertRelationshipName('trisavô', [$son, $fm, $husband, $fp, $fatherOfH, $fgp, $paternalGF, $fggp, $ancestor]);
 
         // Aunts and uncles
         self::assertRelationshipNames('tia', 'sobrinho', [$son, $fm, $husband, $fp, $sisterOfH]);
